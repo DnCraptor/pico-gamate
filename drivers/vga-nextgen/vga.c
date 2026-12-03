@@ -599,6 +599,7 @@ void __time_critical_func() dma_handler_VGA() {
 }
 
 void __not_in_flash_func(adjust_clk)(void) {
+    if (_SM_VGA < 0 || !lines_pattern_data) return;
     double fdiv = clock_get_hz(clk_sys) / 25175000.0; //частота пиксельклока
     const uint32_t div32 = (uint32_t)(fdiv * (1 << 16) + 0.0);
     PIO_VGA->sm[_SM_VGA].clkdiv = div32 & 0xfffff000; //делитель для конкретной sm

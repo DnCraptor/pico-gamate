@@ -24,6 +24,7 @@ extern "C" {
 
 
 void InitAY();
+void AY_reclock(void);
 
 void SendAY(uint16_t data);
 

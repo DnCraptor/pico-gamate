@@ -153,8 +153,9 @@ Select a `.bin` cartridge and use the following keyboard commands:
 -   **P:** load the selected cartridge and play its saved recording.
 -   **B:** start Demo mode (unchanged).
 -   **PageUp / PageDown:** move the selection by half a visible page.
--   **F10:** open the cartridge browser while a game is running; returning
-    without selecting another cartridge resumes the current game.
+-   **F10:** game -> cartridge browser -> settings -> game. With no running
+    game, F10 cycles browser -> settings -> browser. Selecting a cartridge
+    runs it; Select/Esc returns from the browser without opening settings.
 
 The cursor moves before the viewport scrolls. The normal in-game mapping
 of keyboard `P` to button `B` remains in effect outside the browser.
@@ -213,7 +214,8 @@ Quick-save/load does not remount FatFs while a movie file is open.
 -   **F7:** generate a random custom palette and save the emulator settings.
 -   **F8:** save the current game's palette as its `.ini` preset.
 -   **F9:** restore the default palette.
--   **F10:** open/close the cartridge browser.
+-   **F10:** cycle game, cartridge browser and settings.
+-   **Ctrl+Home:** reset the system and restore the firmware's clock settings.
 -   **Ctrl+Alt+Delete:** reset the system.
 
 These F6-F10 actions use the keys without Ctrl or Alt. The quick-state
@@ -242,6 +244,23 @@ enabled by default. Older formats and invalid or unexpectedly sized
 settings files fall back to defaults. Settings are stored separately for
 each platform and video backend; a complete write and successful file close
 are required when saving them.
+
+## Clocks
+
+The Clocks screen selects the CPU clock, RP2350 core voltage (Auto or
+1.30 to 1.80 V), flash clock limit (RP2350) or divider (RP2040), and
+PSRAM clock limit when PSRAM is present. The actual memory clock rates
+are displayed below the settings. A/Start applies the selection while
+running; B returns and saves successfully applied clocks. These values
+are stored separately from emulator.cfg, in clocks.cfg in the same
+platform/video directory. Firmware defaults are used before loading
+this file. Ctrl+Home or holding Select at startup restores and saves
+the defaults. Overclocking and overvoltage are outside rated operating
+conditions and may cause instability or damage.
+
+F10 stops any active recording/playback before the ROM browser remounts
+the SD card, as in pico-gameboy. Demo timers are paused across the
+browser/settings visit when the same game is resumed.
 
 ## Building
 

@@ -19,6 +19,8 @@
 #include "audio.h"
 #include "main.h"
 #include "psram.h"
+#include "clocks.h"
+#include "sdcard.h"
 
 #include "nespad.h"
 #include "ff.h"
@@ -53,6 +55,10 @@ static uint32_t __uninitialized_ram(rom_size) = 0;
 static bool game_loaded = false;
 static bool game_ini_linked = false;
 static uint32_t game_load_generation = 0;
+static bool rom_image_damaged = false;
+static volatile bool render_ready = false;
+#define CLOCKS_RESET_MAGIC 0x4B4C4352u
+static volatile uint32_t __uninitialized_ram(clocks_reset_magic);
 
 static FATFS fs;
 bool reboot = false;
@@ -174,6 +180,7 @@ static volatile bool palette_random_persist_requested = false;
 static volatile bool palette_save_requested = false;
 static volatile bool palette_default_requested = false;
 static volatile bool filebrowser_toggle_requested = false;
+static bool browser_f10_menu = false;
 static volatile bool browser_active = false;
 static volatile bool browser_record_requested = false;
 static volatile bool browser_play_requested = false;
@@ -232,15 +239,21 @@ __not_in_flash_func(process_kbd_report)(hid_keyboard_report_t const* report, hid
     keyboard.bits.left = b7 || b1 || isInReport(report, HID_KEY_ARROW_LEFT) || isInReport(report, HID_KEY_A) || isInReport(report, HID_KEY_KEYPAD_4);
     keyboard.bits.right = b9 || b3 || isInReport(report, HID_KEY_ARROW_RIGHT)  || isInReport(report, HID_KEY_D) || isInReport(report, HID_KEY_KEYPAD_6);
 
-    altPressed = isInReport(report, HID_KEY_ALT_LEFT) || isInReport(report, HID_KEY_ALT_RIGHT);
-    ctrlPressed = isInReport(report, HID_KEY_CONTROL_LEFT) || isInReport(report, HID_KEY_CONTROL_RIGHT);
+    altPressed = (report->modifier & 0x44u) || isInReport(report, HID_KEY_ALT_LEFT) || isInReport(report, HID_KEY_ALT_RIGHT);
+    ctrlPressed = (report->modifier & 0x11u) || isInReport(report, HID_KEY_CONTROL_LEFT) || isInReport(report, HID_KEY_CONTROL_RIGHT);
     if (isInReport(report, HID_KEY_PAGE_UP) && !isInReport(prev_report, HID_KEY_PAGE_UP))
         pageUpPressed = true;
     if (isInReport(report, HID_KEY_PAGE_DOWN) && !isInReport(prev_report, HID_KEY_PAGE_DOWN))
         pageDownPressed = true;
     
-    if (altPressed && ctrlPressed && isInReport(report, HID_KEY_DELETE)) {
-#ifndef PICO_RP2040
+    const bool reset_clocks = ctrlPressed && !altPressed && isInReport(report, HID_KEY_HOME);
+    if (reset_clocks || (altPressed && ctrlPressed && isInReport(report, HID_KEY_DELETE))) {
+        if (reset_clocks) {
+            clocks_reset_magic = CLOCKS_RESET_MAGIC;
+            __dmb();
+        }
+        watchdog_enable(100, true); // failsafe while releasing QMI and lowering clk_sys
+#if PICO_RP2350
         /* From this point until reset nothing may start another PSRAM access. */
         save_and_disable_interrupts();
         gamate_psram_prepare_reset();
@@ -352,6 +365,33 @@ static void apply_game_palette_on_load();
 static bool load_game_palette_ini();
 static bool game_palette_ini_exists();
 
+/* The ROM writer must restore XIP from SRAM after each SDK flash operation. */
+static void __no_inline_not_in_flash_func(flash_write_sector)(uint32_t offset, const uint8_t* data) {
+#if PICO_RP2350
+    const uint32_t timing = qmi_hw->m[0].timing;
+    const uint32_t rfmt = qmi_hw->m[0].rfmt;
+    const uint32_t rcmd = qmi_hw->m[0].rcmd;
+#endif
+    flash_range_erase(offset, FLASH_SECTOR_SIZE);
+#if PICO_RP2350
+    qmi_hw->m[0].timing = timing;
+    qmi_hw->m[0].rfmt = rfmt;
+    qmi_hw->m[0].rcmd = rcmd;
+    __asm volatile ("dsb; isb" ::: "memory");
+#else
+    clocks_flash_restore();
+#endif
+    flash_range_program(offset, data, FLASH_SECTOR_SIZE);
+#if PICO_RP2350
+    qmi_hw->m[0].timing = timing;
+    qmi_hw->m[0].rfmt = rfmt;
+    qmi_hw->m[0].rcmd = rcmd;
+    __asm volatile ("dsb; isb" ::: "memory");
+#else
+    clocks_flash_restore();
+#endif
+}
+
 bool filebrowser_loadfile(const char pathname[256]) {
     UINT bytes_read = 0;
     FIL file;
@@ -389,6 +429,7 @@ bool filebrowser_loadfile(const char pathname[256]) {
         }
 
         if (FR_OK == f_open(&file, pathname, FA_READ)) {
+            rom_image_damaged = true; // a failed read can overwrite the running ROM
             uint8_t *dst = (uint8_t *)GAMATE_PSRAM_BASE;
             FRESULT read_result;
             do {
@@ -417,9 +458,9 @@ bool filebrowser_loadfile(const char pathname[256]) {
                     const uint8_t *flash_data =
                         (const uint8_t *)(XIP_BASE + flash_target_offset);
                     if (memcmp(flash_data, buffer, sizeof(buffer)) != 0) {
+                        rom_image_damaged = true;
                         const uint32_t ints = save_and_disable_interrupts();
-                        flash_range_erase(flash_target_offset, FLASH_SECTOR_SIZE);
-                        flash_range_program(flash_target_offset, buffer, FLASH_SECTOR_SIZE);
+                        flash_write_sector(flash_target_offset, buffer);
                         restore_interrupts(ints);
 
                         if (memcmp(flash_data, buffer, sizeof(buffer)) != 0) {
@@ -453,6 +494,7 @@ bool filebrowser_loadfile(const char pathname[256]) {
         return false;
     }
 
+    rom_image_damaged = false;
     rom_size = load_size;
     strcpy(filename, fileinfo.fname);
     game_loaded = true;
@@ -601,6 +643,7 @@ static bool demo_load_next_rom(const char *after_name) {
 
 void filebrowser(const char pathname[256], const char executables[11]) {
     browser_active = true;
+    browser_f10_menu = false;
     browser_record_requested = false;
     browser_play_requested = false;
     bool debounce = true;
@@ -627,30 +670,11 @@ void filebrowser(const char pathname[256], const char executables[11]) {
         memset(tmp, ' ', TEXTMODE_COLS);
 
 
+        tmp[TEXTMODE_COLS] = '\0';
         draw_text(tmp, 0, 29, 0, 0);
-        auto off = 0;
-        draw_text("START", off, 29, 7, 0);
-        off += 5;
-        draw_text(" Run ", off, 29, 0, 3);
-        off += 5;
-        draw_text("SELECT", off, 29, 7, 0);
-        off += 6;
-        draw_text(" Previous ", off, 29, 0, 3);
-        off += 10;
-        draw_text("B", off, 29, 7, 0);
-        off += 1;
-        draw_text(" Demo ", off, 29, 0, 3);
-#ifndef TFT
-        off += 6;
-        draw_text("A/F10", off, 29, 7, 0);
-        off += 5;
-        draw_text(" USB DRV ", off, 29, 0, 3);
-        off += 9;
-#endif
-        if (gamate_psram_available() && gamate_psram_size() != 0)
-            draw_text("PSRAM", off, 29, 7, 0);
-        else
-            draw_text("FLASH", off, 29, 7, 0);
+        snprintf(tmp, sizeof(tmp), "Enter Run Esc Back B Demo F10 Menu %s",
+                 gamate_psram_available() ? "PSRAM" : "FLASH");
+        draw_text(tmp, 0, 29, 7, 0);
 
         if (FR_OK != f_opendir(&dir, basepath)) {
             draw_text("Failed to open directory", 1, 1, 4, 0);
@@ -691,6 +715,7 @@ void filebrowser(const char pathname[256], const char executables[11]) {
 
             if (filebrowser_toggle_requested) {
                 filebrowser_toggle_requested = false;
+                browser_f10_menu = true;
                 browser_active = false;
                 return;
             }
@@ -803,16 +828,21 @@ void filebrowser(const char pathname[256], const char executables[11]) {
                 }
 
                 if (file_at_cursor.is_executable) {
-                    sprintf(tmp, "%s\\%s", basepath, file_at_cursor.filename);
+                    char fullpath[256];
+                    if (snprintf(fullpath, sizeof fullpath, "%s\\%s", basepath, file_at_cursor.filename) >= (int)sizeof fullpath) {
+                        debounce = false;
+                        continue;
+                    }
 
                     replay_start_mode = record_command ? REPLAY_START_RECORD
                                       : play_command ? REPLAY_START_PLAYBACK
                                       : altPressed ? REPLAY_START_RECORD
                                       : ctrlPressed ? REPLAY_START_PLAYBACK
                                                     : REPLAY_START_NONE;
-                    if (filebrowser_loadfile(tmp))
+                    if (filebrowser_loadfile(fullpath)) {
                         browser_active = false;
-                return;
+                        return;
+                    }
                     replay_start_mode = REPLAY_START_NONE;
                     debounce = false;
                 }
@@ -868,6 +898,7 @@ enum menu_type_e {
     START_DEMO,
     ROM_SELECT,
     GAME_INI,
+    CLOCKS,
     RETURN,
 };
 
@@ -882,58 +913,6 @@ typedef struct __attribute__((__packed__)) {
     char value_list[45][20];
 } MenuItem;
 
-uint16_t frequencies[] = { 252, 362, 366, 378, 396, 404, 408, 412, 416, 420, 424, 432 };
-#ifdef PICO_RP2040
-    #ifdef CPU_FREQ
-    uint8_t frequency_index = 0;
-    #else
-    uint8_t frequency_index = 3;
-    #endif
-#else
-    #ifdef SOFTTV
-    uint8_t frequency_index = 3;
-    #else
-    uint8_t frequency_index = 0;
-    #endif
-#endif
-
-#ifndef PICO_RP2040
-static void __not_in_flash_func(flash_timings)() {
-        const int max_flash_freq = 88 * MHZ;
-        const int clock_hz = frequencies[frequency_index] * MHZ;
-        int divisor = (clock_hz + max_flash_freq - 1) / max_flash_freq;
-        if (divisor == 1 && clock_hz > 100000000) {
-            divisor = 2;
-        }
-        int rxdelay = divisor;
-        if (clock_hz / divisor > 100000000) {
-            rxdelay += 1;
-        }
-        qmi_hw->m[0].timing = 0x60007000 |
-                            rxdelay << QMI_M0_TIMING_RXDELAY_LSB |
-                            divisor << QMI_M0_TIMING_CLKDIV_LSB;
-}
-#endif
-
-bool __not_in_flash_func(overclock)() {
-#ifndef PICO_RP2040
-    vreg_disable_voltage_limit();
-    vreg_set_voltage(VREG_VOLTAGE_1_60);
-    sleep_ms(33);
-    flash_timings();
-#else
-    hw_set_bits(&vreg_and_chip_reset_hw->vreg, VREG_AND_CHIP_RESET_VREG_VSEL_BITS);
-    sleep_ms(10);
-#endif
-    bool res = set_sys_clock_khz(frequencies[frequency_index] * KHZ, 0);
-    if (res) {
-#if PICO_RP2350
-        gamate_psram_reclock();
-#endif
-        adjust_clk();
-    }
-    return res;
-}
 
 static constexpr uint32_t REPLAY_MAGIC = 0x31524D47u; /* GMR1 */
 static constexpr uint32_t REPLAY_STATE_MAGIC = 0x31534D47u; /* GMS1 */
@@ -1538,6 +1517,8 @@ void save_config() {
     }
 }
 
+#include "clock_menu.inc"
+
 static bool game_palette_ini_path(char* pathname, size_t size) {
     if (!game_loaded || !filename[0]) return false;
     char basename[128];
@@ -1689,11 +1670,7 @@ const MenuItem menu_items[] = {
     { "Save state: %i", INT, &settings.save_slot, &save, 5 },
     { "Load state: %i", INT, &settings.save_slot, &load, 5 },
 {},
-{
-    "Overclocking: %s MHz", ARRAY, &frequency_index, &overclock, count_of(frequencies) - 1,
-    { "252", "362", "366", "378", "396", "404", "408", "412", "416", "420", "424", "432" }
-},
-{ "Press START / Enter to apply", NONE },
+    { "Clocks", CLOCKS },
     { "Start Demo", START_DEMO },
     { "Reset to ROM select", ROM_SELECT },
     { "Return to game", RETURN }
@@ -1824,20 +1801,33 @@ static inline void stop_ay_sound() {
 #endif
 }
 
-void menu() {
-    stop_ay_sound();
-    bool exit = false;
-    graphics_set_mode(TEXTMODE_DEFAULT);
+static void menu_draw_header() {
+    char blank[TEXTMODE_COLS + 1];
+    memset(blank, ' ', TEXTMODE_COLS);
+    blank[TEXTMODE_COLS] = '\0';
+    for (unsigned y = 0; y < TEXTMODE_ROWS; ++y)
+        draw_text(blank, 0, y, 7, 0);
     char footer[TEXTMODE_COLS];
     snprintf(footer, TEXTMODE_COLS, ":: %s ::", PICO_PROGRAM_NAME);
     draw_text(footer, TEXTMODE_COLS / 2 - strlen(footer) / 2, 0, 11, 1);
     snprintf(footer, TEXTMODE_COLS, ":: %s build %s %s ::", PICO_PROGRAM_VERSION_STRING, __DATE__, __TIME__);
     draw_text(footer, TEXTMODE_COLS / 2 - strlen(footer) / 2, TEXTMODE_ROWS - 1, 11, 1);
+}
+
+void menu(bool running = true) {
+    stop_ay_sound();
+    bool exit = false;
+    graphics_set_mode(TEXTMODE_DEFAULT);
+    menu_draw_header();
     uint current_item = 0;
     int8_t hex_digit = -1;
     bool blink = false;
 
     while (!exit) {
+        if (filebrowser_toggle_requested) {
+            filebrowser_toggle_requested = false;
+            break;
+        }
 #if VGA
         if (settings.aspect_ratio == 2)
             gray_lines_menu = settings.gray_lines + 1;
@@ -1958,6 +1948,16 @@ void menu() {
                             }
                         }
                         break;
+                    case CLOCKS:
+                        if (gamepad1_bits.start || gamepad1_bits.a) {
+                            clocks_menu();
+                            menu_draw_header();
+                            // Do not interpret the key that closed the submenu again.
+                            while (gamepad1_bits.start || gamepad1_bits.a ||
+                                   gamepad1_bits.b || gamepad1_bits.select)
+                                sleep_ms(10);
+                        }
+                        break;
                     case RETURN:
                         if (gamepad1_bits.start)
                             exit = true;
@@ -1965,6 +1965,7 @@ void menu() {
 
                     case START_DEMO:
                         if (gamepad1_bits.start) {
+                            if (!running) demo_requested = true;
                             demo_active = true;
                             demo_current_name[0] = '\0';
                             demo_advance_pending = true;
@@ -1988,7 +1989,8 @@ void menu() {
                         break;
                 }
 
-                if (nullptr != item->callback && gamepad1_bits.start) {
+                if (nullptr != item->callback && gamepad1_bits.start &&
+                    (running || (item->type != GAME_INI && item->value != &settings.save_slot))) {
                     exit = item->callback();
                 }
             }
@@ -2029,6 +2031,9 @@ void menu() {
                     break;
                 case TEXT:
                     snprintf(result, TEXTMODE_COLS, item->text, item->value);
+                    break;
+                case CLOCKS:
+                    snprintf(result, TEXTMODE_COLS, "Clocks: %u MHz", (unsigned)clocks_now.cpu);
                     break;
                 case GAME_INI:
                     if (!game_loaded) {
@@ -2163,6 +2168,8 @@ void __time_critical_func(render_core)() {
 #endif
     graphics_set_flashmode(false, false);
     sem_acquire_blocking(&vga_start_semaphore);
+    nespad_tick();
+    render_ready = true;
 
     // 60 FPS loop
     #define frame_tick (16666)
@@ -2291,7 +2298,10 @@ byte Loop6502(M6502 *R) {
 }
 
 int __time_critical_func(main)() {
-    overclock();
+    const bool clocks_reset = clocks_reset_magic == CLOCKS_RESET_MAGIC;
+    clocks_reset_magic = 0;
+    if (!clocks_set(clocks_default.cpu, clocks_default.flash, clocks_default.voltage))
+        clocks_now.cpu = (uint16_t)(clock_get_hz(clk_sys) / MHZ);
     gpio_init(PICO_DEFAULT_LED_PIN);
     gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
 
@@ -2309,8 +2319,18 @@ int __time_critical_func(main)() {
     sem_init(&vga_start_semaphore, 0, 1);
     multicore_launch_core1(render_core);
     sem_release(&vga_start_semaphore);
+    while (!render_ready) tight_loop_contents();
 
     load_config();
+    // Give the input poller time to sample SELECT on startup.
+    sleep_ms(100);
+    if (clocks_reset || gamepad1_bits.select) {
+        clocks_save_config();
+    } else {
+        clock_settings_t saved;
+        if (clocks_load_config(saved) && !(saved == clocks_now))
+            clocks_apply(saved);
+    }
     update_palette();
 
     bool need_browser = true;
@@ -2328,6 +2348,13 @@ int __time_critical_func(main)() {
             gamate_demo_title_visible = false;
             gamate_demo_countdown_visible = false;
             filebrowser(HOME_DIR, "bin");
+            if (browser_f10_menu) {
+                browser_f10_menu = false;
+                menu(false);
+                reboot = false;
+                if (!demo_requested) continue;
+                demo_advance_pending = false;
+            }
 
             if (demo_requested) {
                 demo_active = true;
@@ -2341,6 +2368,7 @@ int __time_critical_func(main)() {
                 gamate_demo_title_visible = false;
             gamate_demo_countdown_visible = false;
             }
+            if (rom_image_damaged) continue;
             need_browser = false;
         }
         graphics_set_buffer((uint8_t *)SCREEN, 160, 150);
@@ -2408,9 +2436,9 @@ int __time_critical_func(main)() {
                 filebrowser_toggle_requested = false;
                 const uint32_t previous_load_generation = game_load_generation;
 
-                /* demo_requested may still be set from the active Demo session.
-                 * Clear the command flag before entering the browser so F10 -> F10
-                 * resumes the current emulator state instead of starting Demo again. */
+                const uint64_t browser_started_at = time_us_64();
+                // The browser remounts FatFs. Finalize recording/playback first.
+                replay_stop();
                 demo_requested = false;
 
                 graphics_set_mode(TEXTMODE_DEFAULT);
@@ -2429,6 +2457,13 @@ int __time_critical_func(main)() {
                     demo_requested = false;
                 }
 
+                if (rom_image_damaged) {
+                    game_loaded = false;
+                    demo_active = demo_requested = demo_advance_pending = false;
+                    reboot = true;
+                    continue;
+                }
+
                 if (game_load_generation != previous_load_generation) {
                     /* A ROM selected from the browser is a normal manual game,
                      * even when the browser was opened from Demo. Do not let
@@ -2444,6 +2479,18 @@ int __time_critical_func(main)() {
                     reboot = true;
                     continue;
                 }
+
+                if (browser_f10_menu) {
+                    browser_f10_menu = false;
+                    menu();
+                    if (reboot) continue;
+                }
+                if (demo_active && demo_game_started_at) {
+                    const uint64_t pause = time_us_64() - browser_started_at;
+                    demo_game_started_at += pause;
+                    demo_title_until += pause;
+                }
+
 
                 graphics_set_buffer((uint8_t *)SCREEN, 160, 150);
 #if VGA

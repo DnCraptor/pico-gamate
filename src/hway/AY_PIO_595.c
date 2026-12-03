@@ -30,6 +30,12 @@ static void PWM_init_pin(uint pinN) {
     pwm_init(slice_num, &c_pwm, true);
 }
 
+void AY_reclock(void) {
+    if (sm_AY595 < 0) return;
+    pwm_set_clkdiv(pwm_gpio_to_slice_num(CLK_AY_PIN), clock_get_hz(clk_sys) / 4433000.0f);
+    pio_sm_set_clkdiv(pioAY595, sm_AY595, clock_get_hz(clk_sys) / 40000000.0f);
+}
+
 void InitAY() {
     if (sm_AY595 < 0) {
         // HDMI uses two state machines on pio0, so SM1 is not guaranteed to be free.
@@ -77,10 +83,7 @@ void InitAY() {
     pio_sm_init(pioAY595, sm_AY595, offset, &c);
     pio_sm_set_enabled(pioAY595, sm_AY595, true);
 
-    float fdiv = (clock_get_hz(clk_sys) / 40000000);//частота VGA по умолчанию 25175000.0
-    uint32_t fdiv32 = (uint32_t) (fdiv * (1 << 16));
-    fdiv32 = fdiv32 & 0xfffff000;//округление делителя
-    pioAY595->sm[sm_AY595].clkdiv = fdiv32; //делитель для конкретной sm
+    AY_reclock();
 
     pioAY595->txf[sm_AY595] = 0;
     pioAY595->txf[sm_AY595] = 0;

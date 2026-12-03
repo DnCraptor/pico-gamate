@@ -18,6 +18,7 @@
 
 #include "st7789.pio.h"
 #include "hardware/dma.h"
+#include "hardware/clocks.h"
 
 #ifndef SCREEN_WIDTH
 #define SCREEN_WIDTH 320
@@ -39,6 +40,7 @@
 static uint sm = 0;
 static PIO pio = pio0;
 static uint st7789_chan;
+static uint32_t init_clk_hz;
 
 uint16_t ///__scratch_y("tft_palette")
  palette[256];
@@ -155,6 +157,7 @@ void create_dma_channel() {
 void graphics_init() {
     const uint offset = pio_add_program(pio, &st7789_lcd_program);
     sm = pio_claim_unused_sm(pio, true);
+    init_clk_hz = clock_get_hz(clk_sys);
     st7789_lcd_program_init(pio, sm, offset, TFT_DATA_PIN, TFT_CLK_PIN, SERIAL_CLK_DIV);
 
     gpio_init(TFT_CS_PIN);
@@ -223,7 +226,8 @@ void st7789_dma_pixels(const uint16_t* pixels, const uint num_pixels) {
 }
 
 void __not_in_flash_func(adjust_clk)(void) {
-//    
+    if (init_clk_hz)
+        pio_sm_set_clkdiv(pio, sm, SERIAL_CLK_DIV * (float)clock_get_hz(clk_sys) / (float)init_clk_hz);
 }
 
 void __inline
