@@ -26,13 +26,15 @@ static uint32_t __not_in_flash_func(divisor_for)(const uint32_t clock_hz) {
     return d;
 }
 
-/* Keep the flash sampling delay near 4 ns, no later than half an SCK period. */
+/* Sample the flash data at the falling SCK edge (RXDELAY = the divisor in
+ * half clk_sys cycles, at most 7), as the SDK boot2 and the bootrom do; the
+ * old ~4 ns was too early for W25Q128FV (25% drive, tCLQV 6-7 ns).  Above
+ * 100 MHz add a clk_sys cycle of chip select setup (tSLCH 5 ns). */
 static void __no_inline_not_in_flash_func(flash_timing_set)(const uint32_t clock_hz, const uint32_t d) {
-    uint32_t rx = (clock_hz + 62500000u) / 125000000u;
-    if (rx < 1u) rx = 1u;
-    if (rx > d) rx = d;
-    if (rx > 7u) rx = 7u;
+    const uint32_t rx = d < 7u ? d : 7u;
+    const uint32_t setup = clock_hz / d > 100000000u ? 1u : 0u;
     qmi_hw->m[0].timing = 0x60007000u |
+                          setup << QMI_M0_TIMING_SELECT_SETUP_LSB |
                           rx << QMI_M0_TIMING_RXDELAY_LSB |
                           d << QMI_M0_TIMING_CLKDIV_LSB;
     __asm volatile ("dsb; isb" ::: "memory");

@@ -39,7 +39,7 @@ if( ${PICO_PLATFORM} MATCHES "rp2350" )
 option(m1p2launcher "Enable m1p2-launcher support" OFF)
 endif()
 
-set(PROG_VERSION "3.1.4")
+set(PROG_VERSION "3.1.5")
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
@@ -101,6 +101,14 @@ else()
 		pico_set_linker_script(${PROJECT_NAME} "${CMAKE_SOURCE_DIR}/memmap.ld")
 	endif()
 	if ( ${PICO_BOARD} MATCHES "murmulator2")
+		# As pico-gameboy: boot2 sets QE in the flash (W25Q128FV*IG ships with
+		# QE=0, so the bootrom falls back to dual BBh reads with IO3 still
+		# working as /HOLD) and re-enters quad XIP at a safe divider after
+		# flash writes.  Runtime flash timing comes from clocks.c.
+		pico_define_boot_stage2(m2p2_flash_boot2 "${PICO_SDK_PATH}/src/rp2350/boot_stage2/boot2_w25q080.S")
+		target_compile_definitions(m2p2_flash_boot2 PRIVATE PICO_FLASH_SPI_CLKDIV=16 PICO_FLASH_SPI_RXDELAY=2)
+		pico_set_boot_stage2(${PROJECT_NAME} m2p2_flash_boot2)
+		target_compile_definitions(${PROJECT_NAME} PRIVATE PICO_EMBED_XIP_SETUP=1)
 		SET(BUILD_NAME "m2p2-${PROJECT_NAME}")
 	elseif( ${PICO_BOARD} MATCHES "olimex-pico-pc")
 		SET(BUILD_NAME "PCp2-${PROJECT_NAME}")
