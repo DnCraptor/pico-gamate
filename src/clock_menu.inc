@@ -103,9 +103,7 @@ static bool clocks_apply(const clock_settings_t& s) {
 #else
         i2s_reclock(&i2s_config);
 #endif
-        nespad_reclock(clock_get_hz(clk_sys) / KHZ);
-        ps2kbd.reclock();
-        sdcard_reclock();
+        ch_services_reclock(); // gamepad, keyboard and SD of Common
     }
     if (render_ready) multicore_lockout_end_blocking();
     return ok;

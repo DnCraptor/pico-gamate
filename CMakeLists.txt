@@ -12,7 +12,7 @@ if (EXISTS ${picoVscode})
     include(${picoVscode})
 endif()
 # ====================================================================================
-cmake_minimum_required(VERSION 3.13)
+cmake_minimum_required(VERSION 3.22)
 set(PICO_BOARD_HEADER_DIRS ${CMAKE_CURRENT_LIST_DIR}/boards )
 #set(PICO_PLATFORM "rp2040" CACHE STRING "Chip type")
 set(PICO_PLATFORM "rp2350" CACHE STRING "Chip type")
@@ -59,10 +59,6 @@ pico_sdk_init()
 
 add_subdirectory(drivers/audio)
 
-add_subdirectory(drivers/ps2kbd)
-add_subdirectory(drivers/nespad)
-add_subdirectory(drivers/fatfs)
-add_subdirectory(drivers/sdcard)
 
 add_subdirectory(drivers/vga-nextgen)
 add_subdirectory(drivers/st7789)
@@ -132,33 +128,58 @@ pico_set_program_version(gamate "${PROG_VERSION}")
 
 target_include_directories(${PROJECT_NAME} PRIVATE src)
 
+# Common (the pico-launcher submodule) owns the shared FATFS, SD, keyboard,
+# gamepad and USB drivers and the file browser.  The emulator keeps its own
+# renderer, audio, clocks and cartridge loader.
+if (NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/launcher/src/resident_keyboard.h")
+	message(FATAL_ERROR "Initialize/update the pico-launcher submodule (git submodule update --init launcher)")
+endif()
+add_subdirectory(launcher EXCLUDE_FROM_ALL)
+string(REGEX MATCH "^[^-]+" launcher_profile "${BUILD_NAME}")
+ch_launcher_add_common(gamate_common PROFILE "${launcher_profile}" HID ON)
+target_link_libraries(${PROJECT_NAME} PRIVATE gamate_common)
+if (m1p2launcher AND NOT PICO_PLATFORM STREQUAL "rp2040")
+	ch_launcher_add_application_abi(${PROJECT_NAME} LINKER_SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/memmap.ld")
+elseif (PICO_PLATFORM MATCHES "^rp2350(-arm-s)?$")
+	ch_launcher_add_application_abi(${PROJECT_NAME} EMBED_RESIDENT)
+	set(gamate_embed_resident ON)
+else()
+	ch_launcher_add_application_abi(${PROJECT_NAME})
+endif()
+
 IF(TFT)
 	target_link_libraries(${PROJECT_NAME} PRIVATE st7789)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE TFT)
 	SET(BUILD_NAME "${BUILD_NAME}-TFT")
 	IF(ILI9341)
 		SET(BUILD_NAME "${BUILD_NAME}-ILI9341")
+		set(launcher_video TFT-ILI9341)
 		target_compile_definitions(${PROJECT_NAME} PRIVATE ILI9341)
 	ELSE()
 		SET(BUILD_NAME "${BUILD_NAME}-ST7789")
+		set(launcher_video TFT-ST7789)
 	ENDIF()
 ELSEIF(HDMI)
 	target_link_libraries(${PROJECT_NAME} PRIVATE hdmi)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE HDMI)
 	SET(BUILD_NAME "${BUILD_NAME}-HDMI")
+	set(launcher_video HDMI)
 ELSEIF(TV)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE TV)
 	target_link_libraries(${PROJECT_NAME} PRIVATE tv)
 	SET(BUILD_NAME "${BUILD_NAME}-TV")
+	set(launcher_video TV)
 ELSEIF(SOFTTV)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE SOFTTV)
 	target_link_libraries(${PROJECT_NAME} PRIVATE tv-software)
 	SET(BUILD_NAME "${BUILD_NAME}-TV-SOFT")
+	set(launcher_video TV-SOFT)
 ELSE()
 
 	target_compile_definitions(${PROJECT_NAME} PRIVATE VGA)
 	target_link_libraries(${PROJECT_NAME} PRIVATE vga-nextgen)
 	SET(BUILD_NAME "${BUILD_NAME}-VGA")
+	set(launcher_video VGA)
 ENDIF()
 IF(NOT HWAY)
 	IF(NOT I2S)
@@ -188,11 +209,6 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 		graphics
 		audio
 
-		nespad
-		sdcard
-		ps2kbd
-		fatfs
-
 		pico_runtime
         pico_stdlib
         pico_multicore
@@ -205,26 +221,13 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
         hardware_pwm
         hardware_flash
 
-		tinyusb_host tinyusb_board
+		tinyusb_board
 )
 
 target_compile_definitions(${PROJECT_NAME} PRIVATE
 		PICO_FLASH_SIZE_BYTES=16777216
-		# SDCARD
-		SDCARD_PIN_SPI0_CS=5
-		SDCARD_PIN_SPI0_SCK=2
-		SDCARD_PIN_SPI0_MOSI=3
-		SDCARD_PIN_SPI0_MISO=4
-
-		# PS2KBD
-		USE_PS2_KBD
-		PS2KBD_GPIO_FIRST=0
-
-		# NES Gamepad
-		USE_NESPAD
-		NES_GPIO_CLK=14
-		NES_GPIO_DATA=16
-		NES_GPIO_LAT=15
+		# SD card, PS/2 keyboard and NES gamepad pins: pico-launcher Common
+		# (by the board profile)
 
 		# VGA 8 pins starts from pin:
 		VGA_BASE_PIN=6
@@ -244,6 +247,13 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE
 )
 
 target_link_options(${PROJECT_NAME} PRIVATE -Xlinker --print-memory-usage --data-sections --function-sections)
+# The normal P2 UF2 contains a board/video-matched, independently linked
+# Resident.  2 MiB is the minimum flash capacity for the packed image.
+if (gamate_embed_resident)
+	ch_launcher_add_resident(gamate_resident INSTALLABLE
+		PROFILE "${launcher_profile}" VIDEO "${launcher_video}" HID ON FLASH_KIB 2048)
+	ch_launcher_embed_resident(${PROJECT_NAME} gamate_resident)
+endif()
 pico_add_extra_outputs(${PROJECT_NAME})
 
 if (m1p2launcher)
