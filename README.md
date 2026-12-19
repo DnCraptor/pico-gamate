@@ -142,23 +142,31 @@ that cartridge, and continues with the next one. Entering the cartridge
 browser clears the active Demo state so a non-Demo return to the browser
 cannot leave Demo mode latched.
 
-Demo mode can be started from the emulator menu.
+Demo mode can be started from the emulator menu (it plays the directory of
+the running cartridge, or the one the browser shows) or with **B** in the
+browser (the directory shown).
 
 ## Cartridge browser controls
 
-Select a `.bin` cartridge and use the following keyboard commands:
+The file browser and the SD, keyboard and gamepad services come from the
+`launcher` submodule (pico-launcher Common), as in the Game Boy and
+WonderSwan emulators. Select a `.bin` cartridge and use:
 
 -   **Enter / Start:** load and run the selected cartridge normally.
 -   **R:** load the selected cartridge and start a new recording.
 -   **P:** load the selected cartridge and play its saved recording.
--   **B:** start Demo mode (unchanged).
--   **PageUp / PageDown:** move the selection by half a visible page.
--   **F10:** game -> cartridge browser -> settings -> game. With no running
-    game, F10 cycles browser -> settings -> browser. Selecting a cartridge
-    runs it; Select/Esc returns from the browser without opening settings.
+-   **B / X** (A / Z with Swap AB): Demo mode of this directory.
+-   **Select / Backspace / Esc:** back to the loaded cartridge.
+-   **F10 / Start+Select:** settings (over a running game: then the game).
+-   **PageUp / PageDown, Home / End, F1 help, F3 / F4 view / edit, F8 delete.**
+-   **A `.uf2` file:** when a compatible Resident started this firmware, it
+    is handed over to the Resident (settings saved, SD unmounted, reset);
+    only the Resident writes firmware flash. On RP2350 the UF2 also carries
+    a matching Resident: started directly (BOOTSEL), the firmware installs
+    it once.
 
-The cursor moves before the viewport scrolls. The normal in-game mapping
-of keyboard `P` to button `B` remains in effect outside the browser.
+The normal in-game mapping of keyboard `P` to button `B` remains in effect
+outside the browser.
 
 ## Input recording and playback
 
@@ -210,16 +218,37 @@ Quick-save/load does not remount FatFs while a movie file is open.
 
 ## Emulator keyboard shortcuts
 
--   **F6:** generate a random custom palette for the running game.
--   **F7:** generate a random custom palette and save the emulator settings.
+-   **F1 … F4:** a new random colour of one shade (RGB0 … RGB3); nothing is
+    saved or linked, the Palette setting stays as it is.
+-   **F6:** new random colours of all four shades on the fly; the Palette
+    setting stays as it is, nothing is saved.
+-   **F7:** new random colours as Palette: CUSTOM, saved for this game.
 -   **F8:** save the current game's palette as its `.ini` preset.
 -   **F9:** restore the default palette.
 -   **F10:** cycle game, cartridge browser and settings.
 -   **Ctrl+Home:** reset the system and restore the firmware's clock settings.
 -   **Ctrl+Alt+Delete:** reset the system.
 
-These F6-F10 actions use the keys without Ctrl or Alt. The quick-state
+These F1-F10 actions use the keys without Ctrl or Alt. The quick-state
 shortcuts above use Ctrl or Alt together with an F1-F8 key.
+
+Gamepad **Start+Down** saves, **Start+Up** loads the current slot (as in
+pico-nes). Hold the direction first, then press Start; Start, Up and Down
+are hidden from the game until released.
+
+A game's `.ini` palette applies to that cartridge only: the next one (in
+Demo mode too) starts from the Palette setting again, and the settings
+never take a game's colours.
+
+## Settings menu
+
+The same order as the other murmHandheld emulators: Return to game, Save
+state / Load state, Reset to ROM select, Start recording game / Play
+recording game (the running cartridge is started again recording / playing,
+as R / P in the browser), Demo game time, Demo name OSD, Start Demo, the
+settings, Clocks, **Unlink all sticky game palettes** (every
+`/.config/gamate/<game>.ini` is moved to `/.config/gamate/unlinked/`, kept on
+the card) and **Hard Reset** last (Return to launcher with `/.firmware`).
 
 ## SD-card layout
 
@@ -229,6 +258,7 @@ shortcuts above use Ctrl or Alt together with an F1-F8 key.
 /.config/gamate/<game>.bin_1.save             Save state (slot 1)
 /.config/gamate/replay/<game>.bin.gmr          Input recording
 /.config/gamate/<game>.ini                    Per-game palette preset
+/.config/gamate/unlinked/<game>.ini           Unlinked by the menu
 /.config/gamate/<platform>/<video>/emulator.cfg   Emulator settings
 ```
 
@@ -264,7 +294,12 @@ browser/settings visit when the same game is resumed.
 
 ## Building
 
-The project uses the Raspberry Pi Pico SDK and CMake.
+The project uses the Raspberry Pi Pico SDK 2.2.0 and CMake. Initialize the
+pinned `launcher` submodule first:
+
+```sh
+git submodule update --init --recursive
+```
 
 The current `CMakeLists.txt` targets RP2350 and provides these relevant
 build options:
@@ -365,6 +400,12 @@ mass-storage device.
 
 Choose the firmware whose board, video, and audio suffixes match the
 hardware configuration.
+
+## TODO:
+
+- [ ] USB gamepads: pico-launcher Common has no XInput (`CFG_TUH_XINPUT 0`);
+  the former `xinput_host.c` / `joy_hid.cpp` gamepad support is not used
+  since the integration.
 
 ## Default hardware pin assignments
 
