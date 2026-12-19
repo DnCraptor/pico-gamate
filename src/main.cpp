@@ -884,8 +884,11 @@ enum menu_type_e {
     UNLINK_ALL,
     HARD_RESET,
 };
-/* Start/Play recording in the menu: the loaded cartridge is started again */
+/* Start/Play recording in the menu: as R / P in the browser.  Opened from
+   the browser (F10, START+SELECT) it is the cartridge under the cursor,
+   opened in a game (START+SELECT) the running one. */
 static bool menu_relaunch_rom = false;
+static bool menu_from_browser = false;
 
 typedef bool (*menu_callback_t)();
 
@@ -1965,7 +1968,8 @@ static bool menu_item_available(const MenuItem *item, const bool running) {
     if (item->callback == &save || item->callback == &load || item->type == GAME_INI)
         return running && game_loaded;
     if (item->type == START_RECORD || item->type == PLAY_RECORD)
-        return running && game_loaded && !rom_image_damaged;
+        return menu_from_browser ? is_rom_filename(fb_location.filename)
+                                 : running && game_loaded && !rom_image_damaged;
     return true;
 }
 
@@ -2127,7 +2131,15 @@ void menu(bool running = true) {
                     case START_RECORD:
                     case PLAY_RECORD:
                         if (gamepad1_bits.start && menu_item_available(item, running)) {
-                            // as R / P in the browser, for the running cartridge
+                            if (menu_from_browser) {
+                                // the cartridge under the browser cursor
+                                char path[sizeof(fb_location.directory) + sizeof(fb_location.filename)];
+                                snprintf(path, sizeof(path), "%s\\%s", fb_location.directory, fb_location.filename);
+                                const bool loaded = filebrowser_loadfile(path);
+                                menu_draw_header();
+                                while (gamepad1_bits.start) sleep_ms(10);
+                                if (!loaded) break;
+                            }
                             replay_start_mode = item->type == START_RECORD ? REPLAY_START_RECORD
                                                                            : REPLAY_START_PLAYBACK;
                             menu_relaunch_rom = true;
@@ -2568,10 +2580,17 @@ int __time_critical_func(main)() {
             ch_application_menu_entry();
             if (browser_f10_menu) {
                 browser_f10_menu = false;
+                menu_from_browser = true;
                 menu(false);
+                menu_from_browser = false;
                 reboot = false;
-                if (!demo_requested) continue;
-                demo_advance_pending = false;
+                if (menu_relaunch_rom) {
+                    // Start/Play recording: the cartridge under the cursor is loaded
+                    menu_relaunch_rom = false;
+                } else {
+                    if (!demo_requested) continue;
+                    demo_advance_pending = false;
+                }
             }
 
             if (demo_requested) {
@@ -2700,7 +2719,9 @@ int __time_critical_func(main)() {
 
                 if (browser_f10_menu) {
                     browser_f10_menu = false;
+                    menu_from_browser = true;
                     menu();
+                    menu_from_browser = false;
                     if (reboot) continue;
                 }
                 if (demo_active && demo_game_started_at) {

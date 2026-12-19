@@ -244,8 +244,8 @@ never take a game's colours.
 
 The same order as the other murmHandheld emulators: Return to game, Save
 state / Load state, Reset to ROM select, Start recording game / Play
-recording game (the running cartridge is started again recording / playing,
-as R / P in the browser), Demo game time, Demo name OSD, Start Demo, the
+recording game (as R / P in the browser: the cartridge under the browser
+cursor when the menu was opened from the browser, otherwise the running one), Demo game time, Demo name OSD, Start Demo, the
 settings, Clocks, **Unlink all sticky game palettes** (every
 `/.config/gamate/<game>.ini` is moved to `/.config/gamate/unlinked/`, kept on
 the card) and **Hard Reset** last (Return to launcher with `/.firmware`).
