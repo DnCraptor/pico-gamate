@@ -20,6 +20,7 @@
 #include "audio.h"
 #include "main.h"
 #include "psram.h"
+#include "activity_led.h"
 #include "clocks.h"
 
 #include "nespad.h"
@@ -480,26 +481,21 @@ bool filebrowser_loadfile(const char pathname[256]) {
                             break;
                         }
                     }
-                    gpio_put(PICO_DEFAULT_LED_PIN, flash_target_offset >> 13 & 1);
                     flash_target_offset += FLASH_SECTOR_SIZE;
                 }
             }
             while (read_result == FR_OK && bytes_read != 0);
 
-            gpio_put(PICO_DEFAULT_LED_PIN, true);
             multicore_lockout_end_blocking();
             load_ok = !flash_verify_failed && read_result == FR_OK && total_read == load_size;
             f_close(&file);
 
             if (flash_verify_failed) {
-                gpio_put(PICO_DEFAULT_LED_PIN, false);
                 show_load_error("ERROR: Flash verify failed!");
                 return false;
             }
         }
     }
-
-    gpio_put(PICO_DEFAULT_LED_PIN, false);
 
     if (!load_ok) {
         show_load_error("ERROR: ROM load failed!");
@@ -2518,6 +2514,7 @@ byte Loop6502(M6502 *R) {
 }
 
 int __time_critical_func(main)() {
+    activity_led_init(); // the LED: SD card and flash erase/program only
     launcher_owner = ch_launcher_take_owner((uint32_t)(uintptr_t)&__flash_binary_start);
 #if CH_EMBEDDED_RESIDENT
     gamate_install_resident();
@@ -2526,15 +2523,6 @@ int __time_critical_func(main)() {
     clocks_reset_magic = 0;
     if (!clocks_set(clocks_default.cpu, clocks_default.flash, clocks_default.voltage))
         clocks_now.cpu = (uint16_t)(clock_get_hz(clk_sys) / MHZ);
-    gpio_init(PICO_DEFAULT_LED_PIN);
-    gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
-
-    for (int i = 0; i < 6; i++) {
-        sleep_ms(33);
-        gpio_put(PICO_DEFAULT_LED_PIN, true);
-        sleep_ms(33);
-        gpio_put(PICO_DEFAULT_LED_PIN, false);
-    }
 #if PICO_RP2350
     if (gamate_psram_init() && gamate_psram_size() != 0)
         ROM = (uint8_t *)GAMATE_PSRAM_BASE;

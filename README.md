@@ -250,6 +250,12 @@ settings, Clocks, **Unlink all sticky game palettes** (every
 `/.config/gamate/<game>.ini` is moved to `/.config/gamate/unlinked/`, kept on
 the card) and **Hard Reset** last (Return to launcher with `/.firmware`).
 
+## Activity LED
+
+The built-in LED is on only while the SD card is accessed or the flash is
+erased or programmed (a cartridge written to the flash, the settings and
+saves on the card); XIP reads of the flash and the PSRAM do not light it.
+
 ## SD-card layout
 
 ```text
