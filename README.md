@@ -150,7 +150,8 @@ browser (the directory shown).
 
 The file browser and the SD, keyboard and gamepad services come from the
 `launcher` submodule (pico-launcher Common), as in the Game Boy and
-WonderSwan emulators. Select a `.bin` cartridge and use:
+WonderSwan emulators. USB gamepads (XInput, DualShock 4 / DualSense, HID pads) are read by Common too and act as an SNES pad on port 1.
+Select a `.bin` cartridge and use:
 
 -   **Enter / Start:** load and run the selected cartridge normally.
 -   **R:** load the selected cartridge and start a new recording.
@@ -406,12 +407,6 @@ mass-storage device.
 
 Choose the firmware whose board, video, and audio suffixes match the
 hardware configuration.
-
-## TODO:
-
-- [ ] USB gamepads: pico-launcher Common has no XInput (`CFG_TUH_XINPUT 0`);
-  the former `xinput_host.c` / `joy_hid.cpp` gamepad support is not used
-  since the integration.
 
 ## Default hardware pin assignments
 
