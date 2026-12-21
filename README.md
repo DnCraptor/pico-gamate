@@ -151,6 +151,7 @@ browser (the directory shown).
 The file browser and the SD, keyboard and gamepad services come from the
 `launcher` submodule (pico-launcher Common), as in the Game Boy and
 WonderSwan emulators. USB gamepads (XInput, DualShock 4 / DualSense, HID pads) are read by Common too and act as an SNES pad on port 1.
+Murmulator I2C joysticks on the NES connector (Wii, PCF8574/PCF8575 and MCP23017 button boards, NES and SEGA pads through them) are found at power-on and read the same way.
 Select a `.bin` cartridge and use:
 
 -   **Enter / Start:** load and run the selected cartridge normally.
