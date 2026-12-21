@@ -405,9 +405,12 @@ static void __no_inline_not_in_flash_func(flash_write_sector)(uint32_t offset, c
 #endif
 }
 
+/* FatFs objects of the loaders are static: core0 runs them from main's
+   Demo path too (main + demo_load_next_rom + this), and their stack frames
+   ran past the 4 KB SCRATCH_Y stack into the HDMI DMA pointers there. */
 bool filebrowser_loadfile(const char pathname[256]) {
     UINT bytes_read = 0;
-    FIL file;
+    static FIL file;
 
     constexpr int window_y = (TEXTMODE_ROWS - 5) / 2;
     constexpr int window_x = (TEXTMODE_COLS - 43) / 2;
@@ -418,7 +421,7 @@ bool filebrowser_loadfile(const char pathname[256]) {
 
     draw_window("Loading ROM", window_x, window_y, 43, 5);
 
-    FILINFO fileinfo;
+    static FILINFO fileinfo;
     if (FR_OK != f_stat(pathname, &fileinfo) || fileinfo.fsize == 0) {
         show_load_error("ERROR: ROM not found or empty!");
         return false;
@@ -610,8 +613,8 @@ static bool demo_load_next_rom(const char *after_name) {
     }
 
     while (true) {
-        DIR dir;
-        FILINFO info;
+        static DIR dir; // static: see filebrowser_loadfile
+        static FILINFO info;
         if (FR_OK != f_opendir(&dir, demo_dir))
             return false;
 
@@ -633,7 +636,7 @@ static bool demo_load_next_rom(const char *after_name) {
         if (!best[0])
             return false;
 
-        char pathname[256];
+        static char pathname[256];
         snprintf(pathname, sizeof(pathname), "%s\\%s", demo_dir, best);
         if (!filebrowser_loadfile(pathname)) {
             strncpy(after, best, sizeof(after) - 1);
