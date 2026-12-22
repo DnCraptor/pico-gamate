@@ -1994,6 +1994,10 @@ void menu(bool running = true) {
     bool exit = false;
     graphics_set_mode(TEXTMODE_DEFAULT);
     menu_draw_header();
+    /* Opened with START+SELECT: wait for both to be released. START still
+     * held chose the first item (Return to game) and SELECT left alone
+     * closed the menu, so it shut at once. */
+    while (gamepad1_bits.start || gamepad1_bits.select) sleep_ms(10);
     /* a launcher started this firmware (/.firmware): Hard Reset returns there */
     FILINFO marker;
     const bool return_to_launcher = f_stat("/.firmware", &marker) == FR_OK &&
