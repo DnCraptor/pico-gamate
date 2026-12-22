@@ -54,10 +54,19 @@ static ch_launcher_owner_t launcher_owner;
 #if CH_EMBEDDED_RESIDENT
 extern "C" const uint32_t __vectors[];
 extern "C" void ch_application_menu_entry(void);
-static boot_info_t launcher_boot_info;
-static bool launcher_boot_info_valid;
 static ch_install_result_t launcher_install_result = CH_INSTALL_DENIED;
 static bool launcher_install_attempted;
+#if PICO_RP2040
+/* RP2040 has no ROM boot record: direct is this image's own SDK BOOT2 in
+   sector zero (an installed Resident's BOOT2 vectors to 0x10FC0100). */
+static bool gamate_direct_boot() {
+    return ch_direct_boot_matches_p1((uintptr_t)&__flash_binary_start, (uintptr_t)__vectors,
+        (const uint8_t *)XIP_BASE, (uintptr_t)__ch_resident_bundle_start__,
+        (uintptr_t)&ch_application_menu_entry);
+}
+#else
+static boot_info_t launcher_boot_info;
+static bool launcher_boot_info_valid;
 
 // Capture the ROM's original boot route before SDK bootrom reset or any
 // emulator initialization. No flash write or high-XIP probe at this stage.
@@ -73,6 +82,7 @@ static bool gamate_direct_boot() {
         (uintptr_t)__vectors, (const uint8_t *)__vectors,
         (uintptr_t)__ch_resident_bundle_start__, (uintptr_t)&ch_application_menu_entry);
 }
+#endif
 
 /* A direct (BOOTSEL) start installs the embedded Resident once */
 static void gamate_install_resident() {
@@ -739,9 +749,16 @@ static bool gamate_browser_firmware(void *, const char *path) {
             snprintf(detail, sizeof detail, "Activation status: %u", (unsigned)launcher_install_result);
             ui_message_box("Firmware", "Resident activation failed", detail, 38, 13, 1);
         } else {
+#if PICO_RP2040
+            // the BOOT2 in sector zero: valid CRC, vectoring to another owner
+            const uint8_t *boot2 = (const uint8_t *)XIP_BASE;
+            snprintf(detail, sizeof detail, "BOOT2 CRC:%d foreign:%d",
+                ch_bundle_boot2_valid(boot2), ch_bundle_boot2_foreign(boot2));
+#else
             snprintf(detail, sizeof detail, "ROM:%d T:%02x P:%d U:%08lx",
                 launcher_boot_info_valid, (unsigned)launcher_boot_info.boot_type,
                 (int)launcher_boot_info.partition, (unsigned long)launcher_boot_info.reboot_params[0]);
+#endif
             ui_message_box("Firmware", "Direct boot not confirmed", detail, 38, 13, 1);
         }
 #else
