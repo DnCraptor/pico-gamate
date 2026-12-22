@@ -163,8 +163,8 @@ Select a `.bin` cartridge and use:
 -   **PageUp / PageDown, Home / End, F1 help, F3 / F4 view / edit, F8 delete.**
 -   **A `.uf2` file:** when a compatible Resident started this firmware, it
     is handed over to the Resident (settings saved, SD unmounted, reset);
-    only the Resident writes firmware flash. On RP2350 the UF2 also carries
-    a matching Resident: started directly (BOOTSEL), the firmware installs
+    only the Resident writes firmware flash. The UF2 (RP2040 and RP2350) also
+    carries a matching Resident: started directly (BOOTSEL), the firmware installs
     it once.
 
 The normal in-game mapping of keyboard `P` to button `B` remains in effect
@@ -308,6 +308,12 @@ pinned `launcher` submodule first:
 ```sh
 git submodule update --init --recursive
 ```
+
+Configure then checks out the current pico-launcher `main` in `launcher/`
+(CMake option `LAUNCHER_FOLLOW_MAIN`, ON by default), so a launcher change
+needs no new submodule revision here. Without network or with local changes
+in `launcher/` the build uses what is checked out; `-DLAUNCHER_FOLLOW_MAIN=OFF`
+builds the recorded revision (release builds).
 
 The current `CMakeLists.txt` targets RP2350 and provides these relevant
 build options:
