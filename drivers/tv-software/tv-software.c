@@ -259,6 +259,12 @@ static inline __attribute__((always_inline)) uint8_t gamate_tv_demo_overlay(
     return GAMATE_TV_DEMO_BG;
 }
 
+/* Whether a line has the Demo bar at all: once per line, not per pixel */
+static inline __attribute__((always_inline)) bool gamate_tv_demo_line(const int y) {
+    return (gamate_demo_title_visible || gamate_demo_countdown_visible) &&
+           y >= GAMATE_TV_DEMO_BAR_Y0 && y < GAMATE_TV_DEMO_BAR_Y1;
+}
+
 static bool gamate_tv_prepare_sram(void) {
     if (gamate_tv_ready) return true;
 
@@ -383,7 +389,7 @@ void graphics_set_palette(uint8_t i, uint32_t color888) {
     const int cycle_size = 4;
     int8_t Y8 = ((int)(Y * video_mode.LVL_Y_MAX)) + base8;
 
-    uint32_t cd0_32, cd1_32;
+    uint32_t cd0_32 = 0, cd1_32 = 0; // every byte is set below; for -Wmaybe-uninitialized
     int8_t* cd0 = (int8_t*)&cd0_32;
     int8_t* cd1 = (int8_t*)&cd1_32;
 
@@ -572,7 +578,89 @@ void graphics_set_palette(uint8_t i, uint32_t color888) {
 
 
 //основная функция заполнения буферов видеоданных
-static bool __time_critical_func(video_timer_callbackTV)(repeating_timer_t* rt) {
+/* The samples of each logical pixel of a line. Every line maps pixels to
+ * samples the same way, so the tables are counted once per mode and a line
+ * is written a pixel at a time: per-sample work (about 25 cycles for ~900
+ * samples) did not fit a 64 us line on RP2040 at 378 MHz and the TV lost
+ * the signal. Bytes as the per-sample loops wrote them (c_4[i & 3]). */
+#define TV_TEXT_PX (TEXTMODE_COLS * 6)
+#define TV_GFX_PX 320
+static uint8_t tv_run_text[TV_TEXT_PX];
+static uint16_t tv_run_gfx[TV_GFX_PX];
+static int tv_text_key = -1, tv_text_n = 0, tv_gfx_key = -1, tv_gfx_n = 0;
+
+/* TEXTMODE_DEFAULT: Bresenham over out_width samples, one pixel per glyph
+ * column; the columns past the last character keep its colour */
+static void __noinline __not_in_flash_func(tv_runs_text)(const int out_width) {
+    if (out_width == tv_text_key) return;
+    int acc = 0, id = 0, run = 0;
+    for (int i = 0; i < out_width; i++) {
+        run++;
+        acc += TV_TEXT_PX;
+        if (acc >= out_width) {
+            acc -= out_width;
+            if (id < TV_TEXT_PX - 1) {
+                tv_run_text[id++] = (uint8_t)(run > 255 ? 255 : run);
+                run = 0;
+            }
+        }
+    }
+    if (run) tv_run_text[id++] = (uint8_t)(run > 255 ? 255 : run);
+    tv_text_n = id;
+    tv_text_key = out_width;
+}
+
+/* GRAPHICSMODE_*: next_ibuf from 0x100, minus di a sample; x stops at 319 */
+static void __noinline __not_in_flash_func(tv_runs_gfx)(const int count, const int di) {
+    const int key = count << 12 | di;
+    if (key == tv_gfx_key) return;
+    int next = 0x100, x = 0, run = 0;
+    for (int i = 0; i < count; i++) {
+        run++;
+        next -= di;
+        if (next <= 0) {
+            if (x < TV_GFX_PX - 1) {
+                tv_run_gfx[x++] = (uint16_t)run;
+                run = 0;
+            }
+            next += 0x100;
+        }
+    }
+    if (run) tv_run_gfx[x++] = (uint16_t)run;
+    tv_gfx_n = x;
+    tv_gfx_key = key;
+}
+
+/* One pixel: its run of samples, the subcarrier phase continuing. Written
+ * as 4 bytes that the next pixel partly overwrites while they stay inside
+ * the image (end); a long run (x = 319) and the line end exactly. */
+static inline __attribute__((always_inline)) uint8_t* tv_put_px(uint8_t* out, const uint8_t* end,
+                                                                uint32_t w, unsigned* phase,
+                                                                const unsigned run) {
+    const unsigned ph = *phase;
+    w = (w >> ph) | (w << ((32u - ph) & 31u));
+    if (run <= 4 && out + 4 <= end) {
+        out[0] = (uint8_t)w;
+        w = (w >> 8) | (w << 24);
+        out[1] = (uint8_t)w;
+        w = (w >> 8) | (w << 24);
+        out[2] = (uint8_t)w;
+        w = (w >> 8) | (w << 24);
+        out[3] = (uint8_t)w;
+    } else {
+        for (unsigned i = 0; i < run; i++) {
+            out[i] = (uint8_t)w;
+            w = (w >> 8) | (w << 24);
+        }
+    }
+    *phase = (ph + run * 8u) & 31u;
+    return out + run;
+}
+
+/* -funroll-loops (CMakeLists) made this handler 45 KB of RP2040 RAM, the
+ * heap of the TV photo; the pixel loops above need no unrolling. */
+static bool __attribute__((optimize("no-unroll-loops", "no-tree-loop-distribute-patterns")))
+__time_critical_func(video_timer_callbackTV)(repeating_timer_t* rt) {
     static uint dma_inx_out = 0;
     static uint lines_buf_inx = N_LINE_BUF - 1;
 
@@ -597,7 +685,9 @@ static bool __time_critical_func(video_timer_callbackTV)(repeating_timer_t* rt) 
         int dec_str = 0;
 
 
-        if (line_active == video_mode.N_lines) {
+        /* >=, not ==: a TV system switch (625 -> 525 lines) while the field
+         * is running left the counter past the new end, as in pico-gameboy */
+        if (line_active >= (uint32_t)video_mode.N_lines) {
             line_active = 0;
             frame_i++;
             input_buffer = graphics_buffer.data;
@@ -891,7 +981,7 @@ static bool __time_critical_func(video_timer_callbackTV)(repeating_timer_t* rt) 
             if (tv_out_mode.cb_sync_PI_shift_lines) {
                 if (tv_out_mode.cb_sync_PI_shift_half_frame) {
                     if ((line_active == 0) ||
-                        ((line_active == video_mode.N_lines / 2) && (
+                        ((line_active == (uint32_t)(video_mode.N_lines / 2)) && (
                              (tv_out_mode.N_lines == _625_lines) || (tv_out_mode.N_lines == _525_lines)))) {
                         dec_str += 2;
                         static bool is_inv;
@@ -921,7 +1011,7 @@ static bool __time_critical_func(video_timer_callbackTV)(repeating_timer_t* rt) 
                         dec_str += 2;
                     } //нейтрализация сдвига фазы "лишней строки"(не кратной 4)
                     if ((tv_out_mode.N_lines == _625_lines) || (tv_out_mode.N_lines == _525_lines))
-                        if (line_active == video_mode.N_lines / 2) {
+                        if (line_active == (uint32_t)(video_mode.N_lines / 2)) {
                             g_str_index += 2;
                             dec_str += 2;
                         }
@@ -968,7 +1058,7 @@ static bool __time_critical_func(video_timer_callbackTV)(repeating_timer_t* rt) 
                     g_str_index -= 1;
                 } //нейтрализация сдвига фазы "лишней строки"(не кратной 4)
                 if ((tv_out_mode.N_lines == _625_lines) || (tv_out_mode.N_lines == _525_lines))
-                    if (line_active == video_mode.N_lines / 2) {
+                    if (line_active == (uint32_t)(video_mode.N_lines / 2)) {
                         dec_str ^= 2;
                         g_str_index -= 1;
                     }
@@ -1044,9 +1134,6 @@ static bool __time_critical_func(video_timer_callbackTV)(repeating_timer_t* rt) 
 
                 //if (active_out==g_TV_OUT_PAL) out_buf8+=33;
 
-                uint ibuf = 0;
-                // int next_ibuf=0;
-                int next_ibuf = 0x100;
 
                 // uint16_t* out_buf16=(uint16_t*)lines_buf[lines_buf_inx];//(((uint32_t)out_buf8)&0xfffffffe);
                 // out_buf16+=v_mode.begin_img_shx/2;
@@ -1137,83 +1224,56 @@ static bool __time_critical_func(video_timer_callbackTV)(repeating_timer_t* rt) 
                              * the complete line and scale the 240 text pixels to the
                              * same active span used by graphics mode.
                              */
-                            const int out_width = video_mode.img_W - d_end;
-                            const int text_width = TEXTMODE_COLS * 6;
-                            const int text_row = y >> 3;
                             const int glyph_y = y & 7;
-                            int source_acc = 0;
-                            int char_x = 0;
-                            int glyph_x = 0;
-
                             output_buffer8 += buffer_shift;
+                            tv_runs_text(video_mode.img_W - d_end);
+                            const uint8_t* const end = output_buffer8 + (video_mode.img_W - d_end);
 
-                            const uint8_t* cell = text_buffer + text_row * (TEXTMODE_COLS * 2);
-                            uint8_t glyph_row = tv_font_6x8_sram[cell[0] * 8 + glyph_y];
-                            uint8_t colorIndex = cell[1];
-                            const bool preview_cell = cell[0] == 0 && colorIndex >= 0xF0 && colorIndex <= 0xF3;
-                            uint8_t palette_index = preview_cell
-                                                      ? (uint8_t)(31 + ((colorIndex & 3) << 5))
-                                                      : tv_textmode_palette_sram[(glyph_row & 1)
-                                                                             ? (colorIndex & 0xf)
-                                                                             : (colorIndex >> 4)];
-                            uint32_t cout32 = conv_color[li][palette_index];
-                            uint8_t* c_4 = (uint8_t*)&cout32;
-
-                            for (int i = 0; i < out_width; i++) {
-                                *output_buffer8++ = c_4[i & 3];
-
-                                source_acc += text_width;
-                                if (source_acc >= out_width) {
-                                    source_acc -= out_width;
-                                    glyph_x++;
-
-                                    if (glyph_x == 6) {
-                                        glyph_x = 0;
-                                        char_x++;
-                                        if (char_x == TEXTMODE_COLS) continue;
-                                        cell += 2;
-                                        glyph_row = tv_font_6x8_sram[cell[0] * 8 + glyph_y];
-                                        colorIndex = cell[1];
-                                    }
-
-                                    if (cell[0] == 0 && colorIndex >= 0xF0 && colorIndex <= 0xF3)
-                                        palette_index = (uint8_t)(31 + ((colorIndex & 3) << 5));
-                                    else
-                                        palette_index = tv_textmode_palette_sram[((glyph_row >> glyph_x) & 1)
-                                                                             ? (colorIndex & 0xf)
-                                                                             : (colorIndex >> 4)];
-                                    cout32 = conv_color[li][palette_index];
-                                    c_4 = (uint8_t*)&cout32;
+                            const uint8_t* cell = text_buffer + (y >> 3) * (TEXTMODE_COLS * 2);
+                            const uint32_t* conv = conv_color[li];
+                            const int n = tv_text_n;
+                            unsigned phase = 0;
+                            int k = 0;
+                            for (int char_x = 0; char_x < TEXTMODE_COLS && k < n; char_x++, cell += 2) {
+                                const uint8_t glyph_row = tv_font_6x8_sram[cell[0] * 8 + glyph_y];
+                                const uint8_t colorIndex = cell[1];
+                                uint8_t fg, bg;
+                                if (cell[0] == 0 && colorIndex >= 0xF0 && colorIndex <= 0xF3) {
+                                    fg = bg = (uint8_t)(31 + ((colorIndex & 3) << 5)); // preview cell
+                                } else {
+                                    fg = tv_textmode_palette_sram[colorIndex & 0xf];
+                                    bg = tv_textmode_palette_sram[colorIndex >> 4];
                                 }
+                                for (int glyph_x = 0; glyph_x < 6 && k < n; glyph_x++, k++)
+                                    output_buffer8 = tv_put_px(output_buffer8, end,
+                                        conv[((glyph_row >> glyph_x) & 1) ? fg : bg],
+                                        &phase, tv_run_text[k]);
                             }
                         }
                         break;
                         case GRAPHICSMODE_DEFAULT: {
                             /* Gamate 4:3: expand the native 160x150 framebuffer
                              * to the full logical 320x240 TV raster. Horizontal
-                             * scaling is exact 2x; vertical scaling is 150->240.
+                             * scaling is exact 2x; vertical scaling is 150->240
+                             * (y * 5 / 8 without a division call for 150).
                              * The analogue encoder below still performs its own
                              * logical-320 to wire-sample resampling via di. */
-                            const int source_y = (y * graphics_buffer.height) / 240;
+                            const int source_y = graphics_buffer.height == 150
+                                ? (y * 5) >> 3 : (int)(((unsigned)y * graphics_buffer.height) / 240u);
                             const uint8_t* game_row = input_buffer + source_y * graphics_buffer.width;
-                            int logical_x = 0;
-                            uint8_t color = gamate_tv_demo_overlay(game_row[0], 0, y);
-                            uint32_t cout32 = conv_color[li][color];
-                            uint8_t* c_4 = (uint8_t*)&cout32;
-
                             output_buffer8 += buffer_shift;
+                            tv_runs_gfx(video_mode.img_W - d_end, di);
+                            const uint8_t* const end = output_buffer8 + (video_mode.img_W - d_end);
 
-                            for (int i = 0; i < video_mode.img_W - d_end; i++) {
-                                *output_buffer8++ = c_4[i & 3];
-                                next_ibuf -= di;
-                                if (next_ibuf <= 0) {
-                                    if (logical_x < 319) logical_x++;
-                                    color = gamate_tv_demo_overlay(
-                                        game_row[logical_x >> 1], logical_x, y);
-                                    cout32 = conv_color[li][color];
-                                    c_4 = (uint8_t*)&cout32;
-                                    next_ibuf += 0x100;
-                                }
+                            const uint32_t* conv = conv_color[li];
+                            const int n = tv_gfx_n;
+                            const bool demo = gamate_tv_demo_line(y);
+                            unsigned phase = 0;
+                            for (int x = 0; x < n; x++) {
+                                const uint8_t color = game_row[x >> 1];
+                                output_buffer8 = tv_put_px(output_buffer8, end,
+                                    conv[demo ? gamate_tv_demo_overlay(color, x, y) : color],
+                                    &phase, tv_run_gfx[x]);
                             }
                         }
                         break;
@@ -1222,61 +1282,41 @@ static bool __time_critical_func(video_timer_callbackTV)(repeating_timer_t* rt) 
                                 tv_fill_u8(output_buffer8, video_mode.LVL_BLACK_TMPL, video_mode.img_W);
                                 break;
                             }
+                            output_buffer8 += buffer_shift;
+                            tv_runs_gfx(video_mode.img_W - d_end, di);
+                            const uint8_t* const end = output_buffer8 + (video_mode.img_W - d_end);
 
-                            int next_ibuf = 0x100;
-                            int x = 0;
-
-                            const uint8_t* game_row = NULL;
-                            if (y >= GAMATE_TV_Y && y < GAMATE_TV_Y + GAMATE_TV_H)
-                                game_row = input_buffer + (y - GAMATE_TV_Y) * graphics_buffer.width;
-
-                            uint8_t color;
+                            const uint32_t* conv = conv_color[li];
+                            const int n = tv_gfx_n;
+                            const bool demo = gamate_tv_demo_line(y);
+                            unsigned phase = 0;
                             if (y < GAMATE_TV_Y || y >= GAMATE_TV_Y + GAMATE_TV_H) {
+                                // the photo above and below the screen
                                 const int row = (y < GAMATE_TV_Y)
                                     ? y
                                     : GAMATE_TV_Y + y - (GAMATE_TV_Y + GAMATE_TV_H);
-                                color = gamate_tv_outside_sram[row * 320];
+                                const uint8_t* photo = gamate_tv_outside_sram + row * 320;
+                                for (int x = 0; x < n; x++)
+                                    output_buffer8 = tv_put_px(output_buffer8, end,
+                                        conv[demo ? gamate_tv_demo_overlay(photo[x], x, y) : photo[x]],
+                                        &phase, tv_run_gfx[x]);
                             } else {
-                                const int side_row = y - GAMATE_TV_Y;
-                                color = gamate_tv_sides_sram[side_row * (320 - GAMATE_TV_W)];
-                            }
-
-                            color = gamate_tv_demo_overlay(color, 0, y);
-                            uint32_t cout32 = conv_color[li][color];
-                            uint8_t* c_4 = (uint8_t*)&cout32;
-                            output_buffer8 += buffer_shift;
-
-                            for (int i = 0; i < video_mode.img_W - d_end; i++) {
-                                *output_buffer8++ = c_4[i & 3];
-                                next_ibuf -= di;
-                                if (next_ibuf <= 0) {
-                                    x++;
-                                    if (x >= 320) x = 319;
-
-                                    if (y < GAMATE_TV_Y || y >= GAMATE_TV_Y + GAMATE_TV_H) {
-                                        const int row = (y < GAMATE_TV_Y)
-                                            ? y
-                                            : GAMATE_TV_Y + y - (GAMATE_TV_Y + GAMATE_TV_H);
-                                        color = gamate_tv_outside_sram[row * 320 + x];
-                                    } else if (x < GAMATE_TV_X) {
-                                        const int side_row = y - GAMATE_TV_Y;
-                                        color = gamate_tv_sides_sram[side_row * (320 - GAMATE_TV_W) + x];
-                                    } else if (x < GAMATE_TV_X + GAMATE_TV_W) {
-                                        color = game_row[x - GAMATE_TV_X];
-                                    } else {
-                                        const int side_row = y - GAMATE_TV_Y;
-                                        const int side_x = GAMATE_TV_X + x - (GAMATE_TV_X + GAMATE_TV_W);
-                                        color = gamate_tv_sides_sram[side_row * (320 - GAMATE_TV_W) + side_x];
-                                    }
-
-                                    color = gamate_tv_demo_overlay(color, x, y);
-                                    cout32 = conv_color[li][color];
-                                    c_4 = (uint8_t*)&cout32;
-                                    next_ibuf += 0x100;
+                                // photo sides around the 160 game pixels
+                                const uint8_t* game_row = input_buffer + (y - GAMATE_TV_Y) * graphics_buffer.width;
+                                const uint8_t* side = gamate_tv_sides_sram + (y - GAMATE_TV_Y) * (320 - GAMATE_TV_W);
+                                for (int x = 0; x < n; x++) {
+                                    const uint8_t color = x < GAMATE_TV_X ? side[x]
+                                        : x < GAMATE_TV_X + GAMATE_TV_W ? game_row[x - GAMATE_TV_X]
+                                        : side[x - GAMATE_TV_W];
+                                    output_buffer8 = tv_put_px(output_buffer8, end,
+                                        conv[demo ? gamate_tv_demo_overlay(color, x, y) : color],
+                                        &phase, tv_run_gfx[x]);
                                 }
                             }
                         }
                         break;
+                        default: // the other modes are not drawn by this driver
+                            break;
                     }
             }
         }
@@ -1322,7 +1362,6 @@ void graphics_init() {
 
     uint offs_prg0 = 0;
     offs_prg0 = pio_add_program(PIO_VIDEO, &program_pio_TV);
-    uint16_t* conv_color16 = (uint16_t *)conv_color;
 
     pio_sm_config c_c = pio_get_default_sm_config();
 
