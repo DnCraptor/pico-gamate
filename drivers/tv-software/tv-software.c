@@ -234,31 +234,6 @@ enum {
     GAMATE_TV_DEMO_BAR_Y1 = 240,
 };
 
-static inline __attribute__((always_inline)) uint8_t gamate_tv_demo_overlay(
-        uint8_t color, const int x, const int y) {
-    if ((!gamate_demo_title_visible && !gamate_demo_countdown_visible) ||
-        y < GAMATE_TV_DEMO_BAR_Y0 || y >= GAMATE_TV_DEMO_BAR_Y1)
-        return color;
-
-    const int title_w = gamate_demo_title_width;
-    const int title_x = (320 - title_w) / 2;
-    if (gamate_demo_title_visible &&
-        y >= GAMATE_TV_DEMO_TEXT_Y0 && y < GAMATE_TV_DEMO_TEXT_Y1 &&
-        x >= title_x && x < title_x + title_w &&
-        gamate_demo_title_bitmap[y - GAMATE_TV_DEMO_TEXT_Y0][x - title_x])
-        return GAMATE_TV_DEMO_FG;
-
-    if (gamate_demo_countdown_visible && gamate_demo_countdown_width &&
-        y >= GAMATE_TV_DEMO_TEXT_Y0 && y < GAMATE_TV_DEMO_TEXT_Y1) {
-        const int countdown_x = 320 - gamate_demo_countdown_width - 4;
-        if (x >= countdown_x && x < countdown_x + gamate_demo_countdown_width &&
-            gamate_demo_countdown_bitmap[y - GAMATE_TV_DEMO_TEXT_Y0][x - countdown_x])
-            return GAMATE_TV_DEMO_FG;
-    }
-
-    return GAMATE_TV_DEMO_BG;
-}
-
 /* Whether a line has the Demo bar at all: once per line, not per pixel */
 static inline __attribute__((always_inline)) bool gamate_tv_demo_line(const int y) {
     return (gamate_demo_title_visible || gamate_demo_countdown_visible) &&
@@ -680,6 +655,38 @@ static inline __attribute__((always_inline)) void tv_px_exact(uint8_t* base, uin
         p[i] = (uint8_t)w;
         w = (w >> 8) | (w << 24);
     }
+}
+
+/* A line of the Demo bar (y 228..239) as 320 colours: the bar replaces the
+ * whole line, the title centred and the countdown at the right on 230..237.
+ * Composed once a line, then written by tv_px_span like any other line (per
+ * pixel the overlay did not fit the line and the bar was shown twice). */
+static uint32_t tv_demo_row32[TV_GFX_PX / 4];
+
+static const uint8_t* __noinline __attribute__((optimize("no-tree-loop-distribute-patterns")))
+__not_in_flash_func(tv_demo_compose)(const int y) {
+    uint8_t* row = (uint8_t*)tv_demo_row32;
+    for (int i = 0; i < TV_GFX_PX / 4; i++) tv_demo_row32[i] = GAMATE_TV_DEMO_BG * 0x01010101u;
+    if (y >= GAMATE_TV_DEMO_TEXT_Y0 && y < GAMATE_TV_DEMO_TEXT_Y1) {
+        const int text_y = y - GAMATE_TV_DEMO_TEXT_Y0;
+        if (gamate_demo_title_visible) {
+            int title_w = gamate_demo_title_width;
+            if (title_w > 316) title_w = 316;
+            const int title_x = (320 - title_w) / 2;
+            const uint8_t* bitmap = gamate_demo_title_bitmap[text_y];
+            for (int i = 0; i < title_w; i++)
+                if (bitmap[i]) row[title_x + i] = GAMATE_TV_DEMO_FG;
+        }
+        if (gamate_demo_countdown_visible && gamate_demo_countdown_width) {
+            int countdown_w = gamate_demo_countdown_width;
+            if (countdown_w > 18) countdown_w = 18;
+            const int countdown_x = 320 - countdown_w - 4;
+            const uint8_t* bitmap = gamate_demo_countdown_bitmap[text_y];
+            for (int i = 0; i < countdown_w; i++)
+                if (bitmap[i]) row[countdown_x + i] = GAMATE_TV_DEMO_FG;
+        }
+    }
+    return row;
 }
 
 /* Pixels [0, count) of a span, colour of pixel i = src[i >> shift]: the
@@ -1299,15 +1306,15 @@ __time_critical_func(video_timer_callbackTV)(repeating_timer_t* rt) {
 
                             const uint32_t* conv = conv_color[li];
                             const int n = tv_gfx_n, fast = tv_gfx_fast;
-                            int x = 0;
-                            if (!gamate_tv_demo_line(y)) {
+                            if (gamate_tv_demo_line(y)) {
+                                const uint8_t* bar = tv_demo_compose(y);
+                                tv_px_span(output_buffer8, conv, bar, tv_start_gfx, fast, 0);
+                                for (int x = fast; x < n; x++) // the line end
+                                    tv_px_exact(output_buffer8, conv[bar[x]], tv_start_gfx[x], tv_run_gfx[x]);
+                            } else {
                                 tv_px_span(output_buffer8, conv, game_row, tv_start_gfx, fast, 1);
-                                x = fast;
-                            }
-                            for (; x < n; x++) { // the Demo bar and the line end
-                                const uint32_t w = conv[gamate_tv_demo_overlay(game_row[x >> 1], x, y)];
-                                if (x < fast) tv_px4(output_buffer8, w, tv_start_gfx[x]);
-                                else tv_px_exact(output_buffer8, w, tv_start_gfx[x], tv_run_gfx[x]);
+                                for (int x = fast; x < n; x++) // the line end
+                                    tv_px_exact(output_buffer8, conv[game_row[x >> 1]], tv_start_gfx[x], tv_run_gfx[x]);
                             }
                         }
                         break;
@@ -1329,8 +1336,12 @@ __time_critical_func(video_timer_callbackTV)(repeating_timer_t* rt) {
                                 : gamate_tv_sides_sram + (y - GAMATE_TV_Y) * (320 - GAMATE_TV_W);
                             const uint8_t* game_row = outside ? NULL
                                 : input_buffer + (y - GAMATE_TV_Y) * graphics_buffer.width;
-                            int x = 0;
-                            if (!gamate_tv_demo_line(y)) {
+                            if (gamate_tv_demo_line(y)) {
+                                const uint8_t* bar = tv_demo_compose(y);
+                                tv_px_span(output_buffer8, conv, bar, tv_start_gfx, fast, 0);
+                                for (int x = fast; x < n; x++) // the line end
+                                    tv_px_exact(output_buffer8, conv[bar[x]], tv_start_gfx[x], tv_run_gfx[x]);
+                            } else {
                                 if (outside) {
                                     tv_px_span(output_buffer8, conv, photo, tv_start_gfx, fast, 0);
                                 } else {
@@ -1345,16 +1356,13 @@ __time_critical_func(video_timer_callbackTV)(repeating_timer_t* rt) {
                                                    tv_start_gfx + GAMATE_TV_X + GAMATE_TV_W,
                                                    fast - (GAMATE_TV_X + GAMATE_TV_W), 0);
                                 }
-                                x = fast;
-                            }
-                            for (; x < n; x++) { // the Demo bar and the line end
-                                const uint8_t color = outside ? photo[x]
-                                    : x < GAMATE_TV_X ? photo[x]
-                                    : x < GAMATE_TV_X + GAMATE_TV_W ? game_row[x - GAMATE_TV_X]
-                                    : photo[x - GAMATE_TV_W];
-                                const uint32_t w = conv[gamate_tv_demo_overlay(color, x, y)];
-                                if (x < fast) tv_px4(output_buffer8, w, tv_start_gfx[x]);
-                                else tv_px_exact(output_buffer8, w, tv_start_gfx[x], tv_run_gfx[x]);
+                                for (int x = fast; x < n; x++) { // the line end
+                                    const uint8_t color = outside ? photo[x]
+                                        : x < GAMATE_TV_X ? photo[x]
+                                        : x < GAMATE_TV_X + GAMATE_TV_W ? game_row[x - GAMATE_TV_X]
+                                        : photo[x - GAMATE_TV_W];
+                                    tv_px_exact(output_buffer8, conv[color], tv_start_gfx[x], tv_run_gfx[x]);
+                                }
                             }
                         }
                         break;
