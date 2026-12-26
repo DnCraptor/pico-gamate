@@ -1,3 +1,10 @@
+# Unreleased
+
+- The launcher is no longer written to the top flash when the emulator starts: it stays inside the firmware and is copied there only to flash another `.uf2` chosen in the browser (as pico-nes; pico-launcher ce9395a)
+- The top flash is checked first: Murmulator OS / MOS2 is kept, unknown data is overwritten only after a "Yes"
+- "Return to launcher" only when a launcher started the firmware (a `/.firmware` left on the card is ignored after flashing by BOOTSEL)
+- ROMs in flash: the size of the chip is read from its JEDEC ID and the last 260 KB are never written (before: no limit by the real size)
+
 # v3.1.2
 
 - Added per-ROM `.gmr` input recording (`R`) and playback (`P`) in the file browser while preserving the regular Demo command and in-game key mappings.
