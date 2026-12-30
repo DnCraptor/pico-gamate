@@ -38,7 +38,8 @@ uses the `m1` firmware prefix.
 
 Not in the releases:
 
-- [ ] TV (`-DTV=ON`, hardware composite): the game is drawn in one tint.
+- [ ] TV (`-DTV=ON`: R, G, B and sync at the line rate of a TV, for an RGB
+  input; the composite output is TV-SOFT): the game is drawn in one tint.
   `drivers/tv/tv.c:496` takes `pixel >> 6`, and a pixel is a shade (2 bits)
   with a ghosting level (5 bits) under it. The picture is drawn without
   `shift_y` and the height of the buffer (`drivers/tv/tv.c:490`), so the lines
