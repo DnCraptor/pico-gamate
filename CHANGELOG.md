@@ -1,9 +1,40 @@
-# Unreleased
+# v3.2.4
+
+First release since v3.1.2, for wide testing: builds for every supported board, video and sound output, RP2040 too (README, "Builds").
 
 - The launcher is no longer written to the top flash when the emulator starts: it stays inside the firmware and is copied there only to flash another `.uf2` chosen in the browser (as pico-nes; pico-launcher ce9395a)
 - The top flash is checked first: Murmulator OS / MOS2 is kept, unknown data is overwritten only after a "Yes"
 - "Return to launcher" only when a launcher started the firmware (a `/.firmware` left on the card is ignored after flashing by BOOTSEL)
 - ROMs in flash: the size of the chip is read from its JEDEC ID and the last 260 KB are never written (before: no limit by the real size)
+- RP2040, TV-SOFT: a stable PAL picture (the line loop was at the edge of the 64 us line); the Demo bar (title, countdown) is no longer shown twice
+- fix: START+SELECT closed the menu it opened
+- The Olimex PICO-PC build is named "Gamate" in its binary info (it said "Watara Supervision")
+
+# v3.2.3
+
+- RP2040: the launcher inside the firmware, as on RP2350
+- fix: no TV-SOFT picture on RP2040 (the line handler was too slow for the 64 us line and the TV lost sync)
+
+# v3.2.2
+
+- USB gamepads (XInput, DualShock 4 / DualSense, HID pads) act as an SNES pad
+- Murmulator I2C joysticks on the NES connector: Wii, PCF8574 / PCF8575 and MCP23017 button boards, NES and SEGA pads through them
+- fix: Demo hung the Pico at its first cartridge (the core 0 stack ran into the HDMI pointers)
+
+# v3.2.1
+
+- Activity LED: on only while the SD card is accessed or the flash is erased or programmed
+
+# v3.2.0
+
+- pico-launcher inside the firmware: its file browser and its SD, keyboard and gamepad services (the `launcher` submodule)
+- The settings menu in the order of the other murmHandheld emulators: "Start recording game" / "Play recording game", quick save / load, "Unlink all", "Hard Reset"; `F1`..`F4`, `F6`, `F7`
+- The palette saved for one game no longer sticks to the next one
+
+# v3.1.3 .. v3.1.5
+
+- `F10`: game / cartridge browser / settings; `Ctrl+Home`: reset and restore the clock settings of the firmware
+- Overclocking improved; the flash clock is set and shown; RXDELAY adjusted
 
 # v3.1.2
 

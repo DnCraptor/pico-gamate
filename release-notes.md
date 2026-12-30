@@ -1,105 +1,68 @@
-# pico-gamate 3.1.2 --- Release Notes
+# pico-gamate 3.2.4 --- Release Notes
 
-Version **3.1.2** adds per-cartridge input recording and playback, integrates
-recordings with quick-save/quick-load, and improves file and reset handling.
-The firmware retains the existing RP2350 board/video/audio release matrix.
+First release since v.3.1.2, for wide testing: there is a build for every supported board, video and sound output, now for RP2040 too. Most of them have not been on real hardware yet, so a report "works" helps as much as a bug.
 
-## Record and play a cartridge
+**По-русски — ниже.**
 
-In the SD-card cartridge browser, select a `.bin` file and press:
+## What is new since v.3.1.2
 
--   **R** to load the cartridge and begin a new recording.
--   **P** to load the cartridge and replay its existing recording.
--   **Enter / Start** to load the cartridge without recording or playback.
+- **RP2040** (Pico): builds for Murmulator 1.x, Murmulator 2.0 and Olimex RP2040-PICO-PC.
+- **File browser of pico-launcher** is inside the firmware: another `.uf2` can be flashed from the SD card by it. Murmulator OS / MOS2 in the top of the flash is kept.
+- **Input**: USB gamepads (XInput, DualShock 4, DualSense, HID) and murmulator I2C joysticks (Wii, PCF8574 / PCF8575 and MCP23017 button boards, NES and SEGA pads through them).
+- **Menu**: the order of the other murmHandheld emulators. `F10` goes game / cartridge browser / settings. "Start recording game" / "Play recording game", quick save / load from the gamepad (`START+DOWN` / `START+UP`), "Unlink all", "Hard Reset".
+- **Palette**: `F1`..`F4` give a new random colour to one shade, `F6` to all four, `F7` saves them for the game. A palette saved for one game no longer sticks to the next one.
+- **Overclocking**: the flash clock is set and shown; `Ctrl+Home` restores the clock settings of the firmware.
+- **TV-SOFT on RP2040**: there is a picture, and PAL is stable.
+- **Activity LED**: on only while the SD card is accessed or the flash is written.
+- Fixes: Demo hung at its first cartridge; START+SELECT closed the menu it opened; a ROM written to the flash never reaches its last 260 KB, whatever the size of the chip.
 
-The existing `B` command still enters Demo mode, and `P` remains mapped to
-in-game button `B` while playing normally. `F10` opens the browser while a
-game is running; returning without changing the cartridge resumes that game.
+All changes by version: [CHANGELOG](https://github.com/DnCraptor/pico-gamate/blob/v.3.2.4/CHANGELOG.md). Keys and menu: [README](https://github.com/DnCraptor/pico-gamate/blob/v.3.2.4/README.md).
 
-Recordings are saved to `/.config/gamate/replay/<rom-filename>.gmr`. Starting
-a new recording for the same cartridge overwrites its earlier file. The
-current `.gmr` format is **version 2**. It stores input transitions from the
-keyboard and both gamepads with their emulated-frame numbers; playback checks
-the recording's ROM name and size. Old version-1 recordings are not compatible.
+## Which file
 
-Playback feeds the saved events to emulated game input without using live
-gameplay buttons until the saved end. Recording uses the existing title
-overlay to show `REC HH:MM:SS` based on emulated frames, with no `PLAY` OSD.
+| Prefix | Board and chip |
+|---|---|
+| `m1p1` | Murmulator 1.x, RP2040 (Pico) |
+| `m1p2` | Murmulator 1.x, RP2350 (Pico 2) |
+| `m2p1` | Murmulator 2.0, RP2040 (Pico) |
+| `m2p2` | Murmulator 2.0, RP2350 (Pico 2) |
+| `PCp1` | Olimex RP2040-PICO-PC, RP2040 |
+| `PCp2` | Olimex RP2040-PICO-PC, RP2350 |
+| `z0p2` | Waveshare RP2350-PiZero |
 
-## Quick-save, quick-load and timeline branching
+The name of a file is `<board>-gamate-<video>-<sound>-3.2.4.uf2`:
 
--   **Ctrl+F1** through **Ctrl+F8** save a state to the corresponding slot.
--   **Alt+F1** through **Alt+F8** load the corresponding slot.
+- **video**: `HDMI`, `VGA`, `TV-SOFT` (composite);
+- **sound**: `I2S` for TDA1387 (PCM5102 on the PiZero), `PWM` without a DAC, `AY-3-8910` for a hardware AY-3-8910 / TurboSound.
 
-Save-state files are now read and written under `/.config/gamate/`, not
-`/GAMATE/`. Their names still include the ROM filename and the optional
-slot number. Old files are **not moved automatically**; existing states
-must be moved to `/.config/gamate/` to remain accessible.
+The Olimex board has HDMI with PWM, the PiZero has HDMI with I2S or PWM.
 
-A save state made while recording contains additional replay metadata:
-recording session, frame number, file offset and source input state.
-Loading a compatible save from **the same recording session** seeks back
-to its saved point and truncates events belonging to the abandoned future.
-Subsequent gameplay creates a new recording branch, while the REC indicator
-remains visible. A state without compatible replay metadata cannot restore
-that recording timeline.
+## In a report, please give
 
-Quick-save/load no longer remounts FatFs while a recording is open. The
-recording is checkpointed before writing a quick-save, and its header and
-pending events are synchronized approximately once per 60 emulated frames.
-This also improves preservation of recordings across watchdog resets, though
-the most recent unsynchronized events can still be lost.
+1. The full name of the file.
+2. The board, the chip, the DAC, the monitor or TV, and whether there is a PSRAM.
+3. The game and what happens; a photo or a video helps.
 
-## Demo mode, controls and configuration
+## По-русски
 
-Demo mode gains a countdown of remaining game time and an optional cartridge
-name overlay. The new **Demo name OSD** setting can hide the title without
-turning off the countdown. When a quick-state operation is used during Demo,
-the automatic cartridge switching is cancelled; quick-saving during recording
-does not cancel the recording session.
+Первый релиз после v.3.1.2, для широкого тестирования: собраны все поддерживаемые платы, видео- и звуковые выходы, теперь и для RP2040. Большинство сборок ещё не запускали на железе, поэтому отзыв «работает» полезен не меньше, чем найденная ошибка.
 
-Emulator keyboard shortcuts include:
+**Что нового**
 
--   **F6** — randomize the current palette.
--   **F7** — randomize the palette and persist the emulator settings.
--   **F8** — write the current cartridge's palette preset (`.ini`).
--   **F9** — restore the default palette.
--   **F10** — open or return from the file browser.
+- **RP2040** (Pico): сборки для Murmulator 1.x, Murmulator 2.0 и Olimex RP2040-PICO-PC.
+- **Файловый браузер pico-launcher** внутри прошивки: из него можно прошить другой `.uf2` с SD-карты. Murmulator OS / MOS2 в конце флеша не затирается.
+- **Управление**: USB-геймпады (XInput, DualShock 4, DualSense, HID) и I2C-джойстики murmulator (Wii, платы кнопок на PCF8574 / PCF8575 и MCP23017, через них джойстики NES и SEGA).
+- **Меню**: порядок пунктов как в остальных эмуляторах murmHandheld. `F10` переключает игру, браузер картриджей и настройки. «Start recording game» / «Play recording game», быстрые сохранение и загрузка с геймпада (`START+DOWN` / `START+UP`), «Unlink all», «Hard Reset».
+- **Палитра**: `F1`..`F4` дают новый случайный цвет одному оттенку, `F6` — всем четырём, `F7` сохраняет их для игры. Палитра, сохранённая для одной игры, больше не переходит на следующую.
+- **Разгон**: частота флеша настраивается и показывается; `Ctrl+Home` возвращает настройки частот прошивки.
+- **TV-SOFT на RP2040**: картинка есть, PAL стабилен.
+- **Индикатор активности**: светится только при обращении к SD-карте и записи во флеш.
+- Исправления: демо зависало на первом картридже; START+SELECT закрывал меню, которое сам открыл; ROM, записываемый во флеш, не доходит до его последних 260 КБ при любом размере микросхемы.
 
-The settings structure is now **version 5**. Existing version-4 configuration
-files can be loaded and upgraded with the Demo-name option enabled by default.
-Settings remain under `/.config/gamate/<platform>/<video>/emulator.cfg`; per-game
-palette presets remain under `/.config/gamate/<rom-basename>.ini`.
+**Какой файл брать**: префикс платы — в таблице выше, дальше видео и звук. `I2S` — для TDA1387 (на PiZero — PCM5102), `PWM` — без ЦАП, `AY-3-8910` — для аппаратного AY-3-8910 / TurboSound. Для платы Olimex — HDMI с PWM, для PiZero — HDMI с I2S или PWM.
 
-## Reliability fixes
+**В отзыве укажите**
 
--   Removed remounts from quick-state operations to avoid invalidating an
-    open `.gmr` recording.
--   Added replay checkpoints and corrected continuity across quick saves and
-    compatible quick loads.
--   Improved PSRAM initialization and the QMI/watchdog-reset transition.
--   Corrected the hardware AY-3-8910/TurboSound PIO TX-FIFO handling so
-    bursts of register writes do not overwrite a full FIFO.
--   Retained Demo OSD cleanup and file-browser behavior fixes, including the
-    ability to resume the currently running game.
-
-## Compatibility and release targets
-
-The ROM directory remains `/GAMATE/`. Persistent data now has the following
-layout:
-
-```text
-/.config/gamate/<rom-filename>.save             Save state
-/.config/gamate/replay/<rom-filename>.gmr        Input recording
-/.config/gamate/<rom-basename>.ini              Per-game palette preset
-/.config/gamate/<platform>/<video>/emulator.cfg Settings
-```
-
-The release target remains RP2350/Cortex-M33. The standard release matrix
-covers four board configurations, three video backends (VGA, HDMI and
-TV-SOFT), and four audio backends (PWM, I2S, I2S-CS4334 and hardware
-AY-3-8910), totaling **48 build configurations**. Firmware names and the
-embedded program version now use **3.1.2**.
-
-Random custom palettes and Demo/quick-state isolation introduced in earlier
-3.1.x builds are retained in this release.
+1. Полное имя файла.
+2. Плату, чип, ЦАП, монитор или телевизор, есть ли PSRAM.
+3. Игру и что происходит; фото или видео очень помогут.

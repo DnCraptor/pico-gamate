@@ -1,27 +1,66 @@
 # pico-gamate
 
-**Bit Corporation Gamate emulator for RP2350-based MURMULATOR systems
+**Bit Corporation Gamate emulator for RP2040 / RP2350 MURMULATOR systems
 and compatible boards.**
 
-`pico-gamate` runs Gamate software directly on Raspberry Pi Pico 2 /
-RP2350-class hardware and provides several video and audio backends
+`pico-gamate` runs Gamate software directly on Raspberry Pi Pico / Pico 2
+(RP2040 / RP2350) hardware and provides several video and audio backends
 intended for MURMULATOR-style retro-computer hardware.
 
-Current version: **3.1.2**
+Current version: **3.2.4**
 
-## Current target
+## Builds
 
-The current release build targets **RP2350 / ARM Cortex-M33**.
+A release has a file for every line of this table and every video and sound
+output in it: `<prefix>-gamate-<video>-<sound>-<version>.uf2`.
 
-Supported board configurations:
+| Prefix | Board | Chip | Video | Sound |
+| --- | --- | --- | --- | --- |
+| `m1p1` | MURMULATOR 1.x | RP2040 | HDMI, VGA, TV-SOFT | I2S, PWM, AY-3-8910 |
+| `m1p2` | MURMULATOR 1.x | RP2350 | the same | the same |
+| `m2p1` | MURMULATOR 2.0 | RP2040 | the same | the same |
+| `m2p2` | MURMULATOR 2.0 | RP2350 | the same | the same |
+| `PCp1` | Olimex RP2040-PICO-PC | RP2040 | HDMI | PWM |
+| `PCp2` | Olimex RP2040-PICO-PC | RP2350 | HDMI | PWM |
+| `z0p2` | Waveshare RP2350-PiZero | RP2350B | HDMI | I2S, PWM |
 
--   **MURMULATOR 1.x**
--   **MURMULATOR 2.0**
--   **Olimex RP2040-PICO-PC** board family with an RP2350/Pico 2 target
--   **RP2350-PiZero**
+- Video: `HDMI`, `VGA`, `TV-SOFT` (software-generated composite TV output).
+- Sound: `I2S` - TDA1387 (PCM5102A on the PiZero); `PWM` - no DAC;
+  `AY-3-8910` - HWAY, a hardware AY-3-8910 / TurboSound.
+- The build type is `Release`.
+- Releases use the recorded launcher revision (`-DLAUNCHER_FOLLOW_MAIN=OFF`).
+- Obsolete and not built any more: `I2S_CS4334` and `m1p2launcher`.
 
 MURMULATOR Ultimate v2.x uses the MURMULATOR 1.x pinout and therefore
 uses the `m1` firmware prefix.
+
+## TODO:
+
+Not in the releases:
+
+- [ ] TV (`-DTV=ON`, hardware composite): the game is drawn in one tint.
+  `drivers/tv/tv.c:496` takes `pixel >> 6`, and a pixel is a shade (2 bits)
+  with a ghosting level (5 bits) under it. The picture is drawn without
+  `shift_y` and the height of the buffer (`drivers/tv/tv.c:490`), so the lines
+  below 150 come from the memory behind the frame. On MURMULATOR 2.0 the
+  output is on GP6..13 (`drivers/tv/tv.h:8`), the pins of the SD card, the
+  PSRAM and the sound; the connector is on GP12..19. NTSC only.
+- [ ] TFT (`-DTFT=ON`, ST7789 and ILI9341): wrong colours of every built-in
+  palette. `RGB888()` gives RGB565 in this build
+  (`drivers/st7789/st7789.h:34`), and `apply_rgb()` takes the value of
+  `src/main.cpp:1911` apart as 24 bits. `lcd_set_window()` never writes the
+  high bytes of the columns (`drivers/st7789/st7789.c:105`). The SPI clock is
+  clk_sys / 6 (`drivers/st7789/st7789.c:32`), 63 MHz at 378 MHz.
+- [ ] TV and TFT have no scaling (160x150, 1:1), no gray lines, no backplane
+  and no Demo title, countdown and REC timer.
+- [ ] Olimex PICO-PC with VGA and TV-SOFT: they do not build, pico-launcher
+  has only HDMI for this board. Its audio jack is PWM.
+- [ ] Waveshare RP2350-PiZero with VGA and TV-SOFT: the board has only an
+  HDMI connector. Waveshare RP2040-PiZero (`z0p1`): pico-launcher has no
+  profile for it.
+- [ ] `build-all-rp2350.bat` is older than the launcher inside the firmware:
+  it asks for the PICO-PC and the PiZero with VGA and TV-SOFT and for
+  `I2S_CS4334`, and knows nothing of RP2040.
 
 ## Features
 
@@ -34,7 +73,6 @@ uses the `m1` firmware prefix.
 -   software-generated PAL/NTSC composite output (**TV-SOFT**)
 -   PWM audio
 -   I2S audio
--   CS4334 I2S audio configuration
 -   hardware AY-3-8910 / TurboSound output
 -   QSPI PSRAM support on supported RP2350 boards
 -   Demo mode with automatic cartridge switching
@@ -80,11 +118,10 @@ The selected PAL/NTSC standard and the TV-SOFT `Colors` option are stored in the
 
 ## Audio
 
-The release can be built with one of four audio configurations:
+The release is built with three audio configurations:
 
 -   **PWM** --- direct PWM audio; no external I2S DAC is required.
--   **I2S** --- external I2S DAC output.
--   **I2S-CS4334** --- I2S configured for CS4334.
+-   **I2S** --- external I2S DAC output (TDA1387).
 -   **AY-3-8910** --- hardware AY-3-8910 / TurboSound output.
 
 The I2S implementation includes underrun handling intended to keep the
@@ -320,53 +357,35 @@ needs no new submodule revision here. Without network or with local changes
 in `launcher/` the build uses what is checked out; `-DLAUNCHER_FOLLOW_MAIN=OFF`
 builds the recorded revision (release builds).
 
-The current `CMakeLists.txt` targets RP2350 and provides these relevant
-build options:
+`CMakeLists.txt` provides these build options:
 
 ``` text
-PICO_BOARD
+PICO_PLATFORM   rp2040 | rp2350
+PICO_BOARD      murmulator | murmulator2 | olimex-pico-pc | waveshare_rp2350_pizero
 VGA
 HDMI
 SOFTTV
 I2S
-I2S_CS4334
 HWAY
 ```
 
 Only one video backend and one audio configuration should be selected
-for a release build.
-
-The checked-in default CMake selection for 3.1.2 is MURMULATOR 2 with HDMI
-enabled; `build-all-rp2350.bat` still produces the full 48-configuration release
-matrix described below.
+for a release build; PWM is selected when I2S and HWAY are off.
 
 Example configuration:
 
 ``` bat
 cmake -S . -B build\m1-vga-pwm -G Ninja ^
+  -DPICO_PLATFORM=rp2350 ^
   -DPICO_BOARD=murmulator ^
+  -DLAUNCHER_FOLLOW_MAIN=OFF ^
   -DVGA=ON ^
   -DHDMI=OFF ^
   -DSOFTTV=OFF ^
   -DI2S=OFF ^
-  -DI2S_CS4334=OFF ^
   -DHWAY=OFF
 cmake --build build\m1-vga-pwm
 ```
-
-### Build all release configurations
-
-`build-all-rp2350.bat` builds the supported RP2350/Cortex-M33 release matrix:
-
--   boards: `murmulator`, `murmulator2`, `olimex-pico-pc`,
-    `waveshare_rp2350_pizero`
--   video: VGA, HDMI, TV-SOFT
--   audio: PWM, I2S, I2S-CS4334, hardware AY-3-8910
-
-This gives **48 release configurations**.
-
-RP2040, RISC-V, `m1p2launcher`, TFT/ILI9341 and the legacy `TV` backend
-are intentionally excluded from the current release matrix.
 
 Generated binaries are placed under:
 
@@ -376,46 +395,21 @@ bin/Release/
 
 ## Firmware file names
 
-### Board/platform prefix
-
--   `m1` --- MURMULATOR 1.x
--   `m2` --- MURMULATOR 2.0
--   `PC` --- Olimex RP2040-PICO-PC board family
--   `z0` --- RP2350-PiZero
--   `p2` --- Raspberry Pi Pico 2 / RP2350 generation
-
-Examples:
+`<prefix>-gamate-<video>-<sound>-<version>.uf2`; the prefixes, the video and
+the sound outputs are listed in "Builds". Examples:
 
 ``` text
-m1p2-gamate-VGA-PWM-3.1.2.uf2
-m2p2-gamate-HDMI-I2S-3.1.2.uf2
-PCp2-gamate-VGA-AY-3-8910-3.1.2.uf2
-z0p2-gamate-TV-SOFT-I2S-3.1.2.uf2
+m1p1-gamate-TV-SOFT-PWM-3.2.4.uf2
+m1p2-gamate-VGA-AY-3-8910-3.2.4.uf2
+m2p2-gamate-HDMI-I2S-3.2.4.uf2
+z0p2-gamate-HDMI-PWM-3.2.4.uf2
 ```
-
-### Video suffix
-
--   `-VGA` --- VGA output
--   `-HDMI` --- HDMI output
--   `-TV-SOFT` --- software-generated composite TV/AV output
-
-### Audio suffix
-
--   `-PWM` --- PWM audio
--   `-I2S` --- standard I2S audio
--   `-I2S-CS4334` --- CS4334 I2S configuration
--   `-AY-3-8910` --- hardware AY-3-8910 / TurboSound
-
-### Extension
-
--   `.uf2` --- firmware image for direct installation on the RP2350/Pico
-    2 target
 
 ## Installing firmware
 
-Put the RP2350/Pico 2 board into its USB bootloader mode, connect it to
-the computer, and copy the appropriate `.uf2` file to the exposed RP2350
-mass-storage device.
+Put the board into its USB bootloader mode (BOOTSEL), connect it to the
+computer, and copy the appropriate `.uf2` file to the exposed mass-storage
+device.
 
 Choose the firmware whose board, video, and audio suffixes match the
 hardware configuration.
@@ -466,7 +460,7 @@ current release.
 
 ## Notes
 
-This project is aimed at physical RP2350/MURMULATOR hardware. Select the
+This project is aimed at physical RP2040 / RP2350 MURMULATOR hardware. Select the
 firmware variant that matches the actual board pinout and installed
 video/audio hardware.
 
