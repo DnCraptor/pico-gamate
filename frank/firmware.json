@@ -1,0 +1,57 @@
+{
+  "$schema": "https://raw.githubusercontent.com/rh1tech/frank-firmware/main/schema/firmware.schema.json",
+  "schema": 1,
+  "slug": "pico-gamate",
+  "name": "pico-gamate",
+  "category": "console",
+  "authors": [
+    "DnCraptor",
+    "xrip"
+  ],
+  "psram": "optional",
+  "audio": [
+    "I2S",
+    "PWM"
+  ],
+  "text": {
+    "en": {
+      "excerpt": "Bit Corporation Gamate, with save states, input recording, colour palettes and a photo of the console around the picture.",
+      "summary": "A Bit Corporation Gamate emulator for RP2040 and RP2350 boards. Put the games (.bin) on the SD card and choose one in the browser. On RP2350 with a QSPI PSRAM the cartridge is loaded there; otherwise into flash.",
+      "highlights": [
+        "HDMI, VGA or a TV, depending on the file.",
+        "The picture at its own size inside a photo of the console, or scaled; gray lines as on the real screen.",
+        "Save states in slots, quick save and load from the gamepad; input recording and playback, with rewind along the recording.",
+        "Colour palettes, random colours, and a palette saved for each game.",
+        "Demo mode: the games of a folder one after another.",
+        "Sound through I2S, PWM or a hardware AY-3-8910 / TurboSound.",
+        "PS/2 and USB keyboards, NES, USB and I2C gamepads; the CPU and flash clocks are set in the menu."
+      ]
+    },
+    "ru": {
+      "excerpt": "Bit Corporation Gamate: сохранения, запись ввода, палитры и фотография консоли вокруг картинки.",
+      "summary": "Эмулятор Bit Corporation Gamate для плат с RP2040 и RP2350. Игры (.bin) кладутся на SD-карту и выбираются в браузере. На RP2350 с QSPI PSRAM картридж загружается в неё, иначе во флеш.",
+      "highlights": [
+        "HDMI, VGA или телевизор, смотря какой файл.",
+        "Картинка в родном размере внутри фотографии консоли или в увеличенном; серые линии, как на настоящем экране.",
+        "Ячейки сохранения, быстрые сохранение и загрузка с геймпада; запись и воспроизведение ввода с перемоткой по записи.",
+        "Палитры, случайные цвета, для каждой игры можно запомнить свою палитру.",
+        "Демо: игры из папки одна за другой.",
+        "Звук через I2S, PWM или аппаратный AY-3-8910 / TurboSound.",
+        "Клавиатуры PS/2 и USB, геймпады NES, USB и I2C; частоты процессора и флеша меняются в меню."
+      ]
+    }
+  },
+  "screenshots": [
+    "screens/1.png"
+  ],
+  "entries": [
+    {
+      "id": "pico-gamate",
+      "title": "Bit Corporation Gamate",
+      "description": "Gamate games from the SD card, with save states, input recording, colour palettes and a photo of the console as the frame.",
+      "controls": "Arrows, Z: A, X: B, Enter: Start, Backspace: Select. Enter+Backspace: menu, F10: games.",
+      "cover": "cover.png",
+      "launcher": false
+    }
+  ]
+}
