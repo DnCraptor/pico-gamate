@@ -1,4 +1,4 @@
-# pico-gamate 3.2.4 --- Release Notes
+# pico-gamate 3.2.5 --- Release Notes
 
 First release since v.3.1.2, for wide testing: there is a build for every supported board, video and sound output, now for RP2040 too. Most of them have not been on real hardware yet, so a report "works" helps as much as a bug.
 
@@ -14,9 +14,10 @@ First release since v.3.1.2, for wide testing: there is a build for every suppor
 - **Overclocking**: the flash clock is set and shown; `Ctrl+Home` restores the clock settings of the firmware.
 - **TV-SOFT on RP2040**: there is a picture, and PAL is stable.
 - **Activity LED**: on only while the SD card is accessed or the flash is written.
+- **Waveshare RP2350-PiZero**: flashing the `.uf2` no longer touches the end of the flash, where the launcher or Murmulator OS lives.
 - Fixes: Demo hung at its first cartridge; START+SELECT closed the menu it opened; a ROM written to the flash never reaches its last 260 KB, whatever the size of the chip.
 
-All changes by version: [CHANGELOG](https://github.com/DnCraptor/pico-gamate/blob/v.3.2.4/CHANGELOG.md). Keys and menu: [README](https://github.com/DnCraptor/pico-gamate/blob/v.3.2.4/README.md).
+All changes by version: [CHANGELOG](https://github.com/DnCraptor/pico-gamate/blob/v.3.2.5/CHANGELOG.md). Keys and menu: [README](https://github.com/DnCraptor/pico-gamate/blob/v.3.2.5/README.md).
 
 ## Which file
 
@@ -30,7 +31,7 @@ All changes by version: [CHANGELOG](https://github.com/DnCraptor/pico-gamate/blo
 | `PCp2` | Olimex RP2040-PICO-PC, RP2350 |
 | `z0p2` | Waveshare RP2350-PiZero |
 
-The name of a file is `<board>-gamate-<video>-<sound>-3.2.4.uf2`:
+The name of a file is `<board>-gamate-<video>-<sound>-3.2.5.uf2`:
 
 - **video**: `HDMI`, `VGA`, `TV-SOFT` (composite);
 - **sound**: `I2S` for TDA1387 (PCM5102 on the PiZero), `PWM` without a DAC, `AY-3-8910` for a hardware AY-3-8910 / TurboSound.
@@ -57,6 +58,7 @@ The Olimex board has HDMI with PWM, the PiZero has HDMI with I2S or PWM.
 - **Разгон**: частота флеша настраивается и показывается; `Ctrl+Home` возвращает настройки частот прошивки.
 - **TV-SOFT на RP2040**: картинка есть, PAL стабилен.
 - **Индикатор активности**: светится только при обращении к SD-карте и записи во флеш.
+- **Waveshare RP2350-PiZero**: прошивка `.uf2` больше не задевает конец флеша, где стоит лаунчер или Murmulator OS.
 - Исправления: демо зависало на первом картридже; START+SELECT закрывал меню, которое сам открыл; ROM, записываемый во флеш, не доходит до его последних 260 КБ при любом размере микросхемы.
 
 **Какой файл брать**: префикс платы — в таблице выше, дальше видео и звук. `I2S` — для TDA1387 (на PiZero — PCM5102), `PWM` — без ЦАП, `AY-3-8910` — для аппаратного AY-3-8910 / TurboSound. Для платы Olimex — HDMI с PWM, для PiZero — HDMI с I2S или PWM.

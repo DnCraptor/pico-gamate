@@ -7,7 +7,7 @@ and compatible boards.**
 (RP2040 / RP2350) hardware and provides several video and audio backends
 intended for MURMULATOR-style retro-computer hardware.
 
-Current version: **3.2.4**
+Current version: **3.2.5**
 
 ## Builds
 
@@ -399,10 +399,10 @@ bin/Release/
 the sound outputs are listed in "Builds". Examples:
 
 ``` text
-m1p1-gamate-TV-SOFT-PWM-3.2.4.uf2
-m1p2-gamate-VGA-AY-3-8910-3.2.4.uf2
-m2p2-gamate-HDMI-I2S-3.2.4.uf2
-z0p2-gamate-HDMI-PWM-3.2.4.uf2
+m1p1-gamate-TV-SOFT-PWM-3.2.5.uf2
+m1p2-gamate-VGA-AY-3-8910-3.2.5.uf2
+m2p2-gamate-HDMI-I2S-3.2.5.uf2
+z0p2-gamate-HDMI-PWM-3.2.5.uf2
 ```
 
 ## Installing firmware
