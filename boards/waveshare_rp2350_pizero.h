@@ -77,7 +77,10 @@ pico_board_cmake_set_default(PICO_FLASH_SIZE_BYTES, (4 * 1024 * 1024))
 #define PICO_FLASH_SIZE_BYTES (4 * 1024 * 1024)
 #endif
 
-pico_board_cmake_set_default(PICO_RP2350_A2_SUPPORTED, 1)
+/* PICO_RP2350_A2_SUPPORTED is not set for CMake here: with it picotool puts
+   the RP2350-E10 block into the .uf2, 256 bytes at 0x10FFFF00. That is the
+   last sector of the flash, where the launcher or Murmulator OS lives, and
+   the block is only for a flash with a partition table. */
 #ifndef PICO_RP2350_A2_SUPPORTED
 #define PICO_RP2350_A2_SUPPORTED 1
 #endif
